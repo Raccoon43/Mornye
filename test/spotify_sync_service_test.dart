@@ -346,5 +346,21 @@ void main() {
       expect(await service.ensureConnected(), isFalse);
       expect(logins, 1);
     });
+
+    test('a session dropped right after a quiet login is not retried at once',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      await SpotifySyncService.remember(true);
+      final service = SpotifySyncService();
+      var logins = 0;
+      service.quietLogin = () async {
+        logins++;
+        return session;
+      };
+      expect(await service.ensureConnected(), isTrue);
+      service.disconnect(); // what a 401 does
+      expect(await service.ensureConnected(), isFalse);
+      expect(logins, 1);
+    });
   });
 }

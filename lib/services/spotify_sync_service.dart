@@ -233,7 +233,7 @@ class SpotifySyncService {
       (await SharedPreferences.getInstance()).setBool(_rememberKey, connected);
 
   /// Connected, or reconnected quietly when the user connected before.
-  /// Never throws; a failed try waits 10 minutes before the next.
+  /// Never throws; each try waits 10 minutes before the next.
   Future<bool> ensureConnected() async {
     if (isConnected) return true;
     final login = quietLogin;
@@ -246,6 +246,8 @@ class SpotifySyncService {
   Future<bool> _reconnect(Future<SpotifyWebSession?> Function() login) async {
     final prefs = await SharedPreferences.getInstance();
     if (!(prefs.getBool(_rememberKey) ?? false)) return false;
+    // Every try, ok or not: a session that keeps getting 401 must not loop.
+    _quietRetryAt = DateTime.now().add(const Duration(minutes: 10));
     SpotifyWebSession? session;
     try {
       session = await login();
@@ -253,7 +255,6 @@ class SpotifySyncService {
       debugPrint('SpotifySync quiet login failed (${error.runtimeType})');
     }
     if (session == null) {
-      _quietRetryAt = DateTime.now().add(const Duration(minutes: 10));
       debugPrint('SpotifySync quiet login: no session');
       return false;
     }

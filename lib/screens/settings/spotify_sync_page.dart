@@ -34,9 +34,10 @@ class _SpotifySyncPageState extends ConsumerState<SpotifySyncPage> {
   @override
   void initState() {
     super.initState();
+    // Outside _run: a quiet try can take 45 s and must not lock Connect.
     unawaited(
-      _run(() async {
-        if (await spotifySyncService.ensureConnected()) await _load();
+      spotifySyncService.ensureConnected().then((ok) {
+        if (ok && mounted) return _run(_load);
       }),
     );
   }
