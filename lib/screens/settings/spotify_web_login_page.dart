@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -63,75 +64,111 @@ const _hook = r'''
   XMLHttpRequest.prototype.setRequestHeader = function(k, v){ try { grab(this.__mornyeUrl, k, v); } catch(e){} return set.apply(this, arguments); };
 })();
 ''';
+/// A WebView on Spotify's login page that calls [onSession] once with the
+/// session the web player sends. Saved sign-in cookies skip the form.
+WebViewController spotifySessionWebView(
+  void Function(SpotifyWebSession session) onSession,
+) {
+  var done = false;
+  late final WebViewController controller;
+  controller =
+      WebViewController(
+          // The web player shows "Playback disabled" and loads nothing else
+          // unless the WebView may use protected (DRM) media.
+          onPermissionRequest: (request) =>
+              request.types.every(
+                (t) =>
+                    t == AndroidWebViewPermissionResourceType.protectedMediaId,
+              )
+              ? request.grant()
+              : request.deny(),
+        )
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        // No user-agent override: a desktop UA clashes with the WebView's
+        // Android client hints and Spotify's login check rejects it.
+        ..addJavaScriptChannel(
+          'MornyeToken',
+          onMessageReceived: (message) {
+            if (done) return;
+            final session = _parseSession(message.message);
+            if (session == null) return;
+            done = true;
+            onSession(session);
+          },
+        )
+        ..setNavigationDelegate(
+          NavigationDelegate(
+            // Keep spotify: and intent:// links from leaving the app.
+            onNavigationRequest: (request) {
+              final scheme = Uri.tryParse(request.url)?.scheme;
+              return scheme == 'http' || scheme == 'https'
+                  ? NavigationDecision.navigate
+                  : NavigationDecision.prevent;
+            },
+            onPageFinished: (url) {
+              if (Uri.tryParse(url)?.host == 'open.spotify.com') {
+                controller.runJavaScript(_hook).ignore();
+              }
+            },
+          ),
+        )
+        ..loadRequest(Uri.parse(_loginUrl));
+  // The login check runs in third-party iframes that need their cookies.
+  final platform = controller.platform;
+  if (platform is AndroidWebViewController) {
+    AndroidWebViewCookieManager(
+      const PlatformWebViewCookieManagerCreationParams(),
+    ).setAcceptThirdPartyCookies(platform, true).ignore();
+  }
+  return controller;
+}
+
+SpotifyWebSession? _parseSession(String message) {
+  final Object? json;
+  try {
+    json = jsonDecode(message);
+  } on FormatException {
+    return null;
+  }
+  if (json is! Map) return null;
+  final token = json['token'];
+  if (token is! String || token.length < 20 || token.contains(' ')) {
+    return null;
+  }
+  return SpotifyWebSession(
+    token: token,
+    clientToken: json['clientToken'] as String?,
+    userAgent: json['ua'] as String?,
+  );
+}
+
+/// Signs in with no page shown, from the cookies an earlier login left in
+/// the WebView. Null when signed out (the page stays on the login form) or
+/// after 45 seconds. The session stays in memory only.
+Future<SpotifyWebSession?> quietSpotifyLogin() async {
+  final found = Completer<SpotifyWebSession?>();
+  final controller = spotifySessionWebView((session) {
+    if (!found.isCompleted) found.complete(session);
+  });
+  try {
+    return await found.future.timeout(
+      const Duration(seconds: 45),
+      onTimeout: () => null,
+    );
+  } finally {
+    controller.loadHtmlString('').ignore();
+  }
+}
 
 class _SpotifyWebLoginPageState extends State<SpotifyWebLoginPage> {
   late final WebViewController _controller;
-  bool _done = false;
 
   @override
   void initState() {
     super.initState();
-    _controller =
-        WebViewController(
-            // The web player shows "Playback disabled" and loads nothing else
-            // unless the WebView may use protected (DRM) media.
-            onPermissionRequest: (request) =>
-                request.types.every(
-                  (t) =>
-                      t ==
-                      AndroidWebViewPermissionResourceType.protectedMediaId,
-                )
-                ? request.grant()
-                : request.deny(),
-          )
-          ..setJavaScriptMode(JavaScriptMode.unrestricted)
-          // No user-agent override: a desktop UA clashes with the WebView's
-          // Android client hints and Spotify's login check rejects it.
-          ..addJavaScriptChannel('MornyeToken', onMessageReceived: _onToken)
-          ..setNavigationDelegate(
-            NavigationDelegate(
-              // Keep spotify: and intent:// links from leaving the app.
-              onNavigationRequest: (request) {
-                final scheme = Uri.tryParse(request.url)?.scheme;
-                return scheme == 'http' || scheme == 'https'
-                    ? NavigationDecision.navigate
-                    : NavigationDecision.prevent;
-              },
-              onPageFinished: (url) {
-                if (Uri.tryParse(url)?.host == 'open.spotify.com') {
-                  _controller.runJavaScript(_hook).ignore();
-                }
-              },
-            ),
-          )
-          ..loadRequest(Uri.parse(_loginUrl));
-    // The login check runs in third-party iframes that need their cookies.
-    final platform = _controller.platform;
-    if (platform is AndroidWebViewController) {
-      AndroidWebViewCookieManager(
-        const PlatformWebViewCookieManagerCreationParams(),
-      ).setAcceptThirdPartyCookies(platform, true).ignore();
-    }
-  }
-
-  void _onToken(JavaScriptMessage message) {
-    if (_done) return;
-    final Object? json;
-    try {
-      json = jsonDecode(message.message);
-    } on FormatException {
-      return;
-    }
-    if (json is! Map) return;
-    final token = json['token'];
-    if (token is! String || token.length < 20 || token.contains(' ')) return;
-    _done = true;
-    final session = SpotifyWebSession(
-      token: token,
-      clientToken: json['clientToken'] as String?,
-      userAgent: json['ua'] as String?,
-    );
-    if (mounted) Navigator.pop(context, session);
+    _controller = spotifySessionWebView((session) {
+      if (mounted) Navigator.pop(context, session);
+    });
   }
 
   @override

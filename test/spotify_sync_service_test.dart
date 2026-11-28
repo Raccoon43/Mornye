@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mornye/models/track.dart';
 import 'package:mornye/services/spotify_sync_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _bundle =
     'https://open.spotifycdn.com/cdn/build/web-player/web-player.05da289c.js';
@@ -306,5 +307,44 @@ void main() {
     expect(spotifySearchTrackId(data, 'YELLOW!', 'Coldplay, Guest'), 'real');
     expect(spotifySearchTrackId(data, 'Fix You', 'Coldplay'), isNull);
     expect(spotifySearchTrackId(data, 'Yellow', 'Nobody'), isNull);
+  });
+
+  group('ensureConnected', () {
+    final session = SpotifyWebSession(token: 't' * 30);
+
+    test('signs in quietly once, only after the user connected', () async {
+      SharedPreferences.setMockInitialValues({});
+      final service = SpotifySyncService();
+      var logins = 0;
+      service.quietLogin = () async {
+        logins++;
+        return session;
+      };
+      expect(await service.ensureConnected(), isFalse);
+      expect(logins, 0);
+
+      await SpotifySyncService.remember(true);
+      final both = await Future.wait([
+        service.ensureConnected(),
+        service.ensureConnected(),
+      ]);
+      expect(both, [true, true]);
+      expect(logins, 1);
+      expect(service.isConnected, isTrue);
+    });
+
+    test('a failed quiet login waits before trying again', () async {
+      SharedPreferences.setMockInitialValues({});
+      await SpotifySyncService.remember(true);
+      final service = SpotifySyncService();
+      var logins = 0;
+      service.quietLogin = () async {
+        logins++;
+        throw StateError('no WebView');
+      };
+      expect(await service.ensureConnected(), isFalse);
+      expect(await service.ensureConnected(), isFalse);
+      expect(logins, 1);
+    });
   });
 }

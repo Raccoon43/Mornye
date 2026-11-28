@@ -219,6 +219,49 @@ class SpotifySyncService {
     connection.value++;
   }
 
+  static const _rememberKey = 'spotify_web_was_connected';
+
+  /// Signs in again from the login WebView's saved cookies with no page
+  /// shown; set by the app on platforms with a WebView.
+  Future<SpotifyWebSession?> Function()? quietLogin;
+  Future<bool>? _reconnecting;
+  DateTime _quietRetryAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Whether later launches may sign in quietly: on after the user
+  /// connects, off when they disconnect.
+  static Future<void> remember(bool connected) async =>
+      (await SharedPreferences.getInstance()).setBool(_rememberKey, connected);
+
+  /// Connected, or reconnected quietly when the user connected before.
+  /// Never throws; a failed try waits 10 minutes before the next.
+  Future<bool> ensureConnected() async {
+    if (isConnected) return true;
+    final login = quietLogin;
+    if (login == null || DateTime.now().isBefore(_quietRetryAt)) return false;
+    return _reconnecting ??= _reconnect(
+      login,
+    ).whenComplete(() => _reconnecting = null);
+  }
+
+  Future<bool> _reconnect(Future<SpotifyWebSession?> Function() login) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool(_rememberKey) ?? false)) return false;
+    SpotifyWebSession? session;
+    try {
+      session = await login();
+    } catch (error) {
+      debugPrint('SpotifySync quiet login failed (${error.runtimeType})');
+    }
+    if (session == null) {
+      _quietRetryAt = DateTime.now().add(const Duration(minutes: 10));
+      debugPrint('SpotifySync quiet login: no session');
+      return false;
+    }
+    debugPrint('SpotifySync quiet login ok');
+    connect(session);
+    return true;
+  }
+
   /// Bumps on every connect and disconnect, so a Canvas lookup that ran
   /// before the user connected tries again.
   final connection = ValueNotifier<int>(0);

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mornye/constants/app_info.dart';
 import 'package:mornye/screens/main_shell.dart';
+import 'package:mornye/screens/settings/spotify_web_login_page.dart';
 import 'package:mornye/screens/setup_screen.dart';
 import 'package:mornye/screens/tutorial_screen.dart';
 import 'package:mornye/providers/settings_provider.dart';
@@ -17,6 +18,7 @@ import 'package:mornye/services/link/features/link_phone_features.dart';
 import 'package:mornye/services/link/link_source_presence.dart';
 import 'package:mornye/services/link/sync/link_sound_sync_runner.dart';
 import 'package:mornye/services/link/sync/link_sync_runner.dart';
+import 'package:mornye/services/spotify_sync_service.dart';
 import 'package:mornye/theme/app_motion.dart';
 import 'package:mornye/theme/dynamic_color_wrapper.dart';
 import 'package:mornye/l10n/l10n.dart';
@@ -267,6 +269,8 @@ class MornyeApp extends ConsumerWidget {
     // Android Auto's Canvas screen plays the song's motion cover while
     // parked; a song still loading or failing hands it nothing.
     if (defaultTargetPlatform == TargetPlatform.android) {
+      // Signs back in to Spotify from the login WebView's saved cookies.
+      spotifySyncService.quietLogin ??= quietSpotifyLogin;
       ref.listen(
         carMotionArtworkSourceProvider,
         (_, next) => writeCarMotionArtwork(

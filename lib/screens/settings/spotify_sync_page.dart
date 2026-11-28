@@ -34,7 +34,11 @@ class _SpotifySyncPageState extends ConsumerState<SpotifySyncPage> {
   @override
   void initState() {
     super.initState();
-    if (spotifySyncService.isConnected) unawaited(_run(_load));
+    unawaited(
+      _run(() async {
+        if (await spotifySyncService.ensureConnected()) await _load();
+      }),
+    );
   }
 
   void _toast(String message) =>
@@ -95,11 +99,13 @@ class _SpotifySyncPageState extends ConsumerState<SpotifySyncPage> {
     );
     if (session == null || !mounted) return;
     spotifySyncService.connect(session);
+    unawaited(SpotifySyncService.remember(true));
     await _run(_load);
   }
 
   Future<void> _disconnect() async {
     spotifySyncService.disconnect();
+    await SpotifySyncService.remember(false);
     await WebViewCookieManager().clearCookies();
     if (mounted) setState(() => _playlists = null);
   }

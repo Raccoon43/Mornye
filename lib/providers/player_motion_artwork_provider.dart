@@ -1,7 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mornye/providers/download_history_provider.dart';
 import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
@@ -56,7 +59,8 @@ final songMotionArtworkProvider = FutureProvider.autoDispose
     });
 
 /// The mini and full player's artwork: the song's saved motion cover, else
-/// its Spotify Canvas while Spotify is connected. Both players watch this
+/// its Spotify Canvas: one saved earlier, or fetched while Spotify is
+/// connected. Both players watch this
 /// same provider so they share one decoder.
 final playerSongMotionArtworkProvider = FutureProvider.autoDispose
     .family<
@@ -76,8 +80,13 @@ final playerSongMotionArtworkProvider = FutureProvider.autoDispose
       );
       if (saved != null || !ref.mounted) return saved;
       if (!ref.read(settingsProvider).motionArtworkEnabled) return null;
-      if (!spotifySyncService.isConnected) return null;
       var id = spotifyTrackIds[song.source];
+      if (id == null) {
+        final remembered = (await _canvasIds())[song.source];
+        if (remembered is String && isSpotifyTrackId(remembered)) {
+          id = remembered;
+        }
+      }
       if (id == null) {
         // Songs from the library or a restored queue: the download's id.
         final item = await ref
@@ -85,20 +94,27 @@ final playerSongMotionArtworkProvider = FutureProvider.autoDispose
             .getByFilePathAsync(song.source);
         if (isSpotifyTrackId(item?.spotifyId)) id = item!.spotifyId;
       }
+      final cache = await _canvasCache();
+      // A Canvas saved earlier plays with no Spotify sign-in or network.
+      if (id != null) {
+        final file = File('${cache.path}/$id.mp4');
+        if (await file.exists()) return MotionArtwork(file.uri.toString());
+      }
+      if (!await spotifySyncService.ensureConnected() || !ref.mounted) {
+        return null;
+      }
       // Songs downloaded from other sources: Spotify search by title.
       if (id == null && song.title.isNotEmpty && song.artist.isNotEmpty) {
         await Future<void>.delayed(const Duration(seconds: 1));
         if (!ref.mounted) return null;
         id = await spotifySyncService.findTrackId(song.title, song.artist);
+        if (id != null) unawaited(_rememberCanvasId(song.source, id));
       }
       if (id == null || !ref.mounted) return null;
       // Songs skipped past quickly never ask Spotify.
       await Future<void>.delayed(const Duration(seconds: 1));
       if (!ref.mounted) return null;
-      final file = await spotifySyncService.canvasFile(
-        id,
-        await _canvasCache(),
-      );
+      final file = await spotifySyncService.canvasFile(id, cache);
       // Song rows show the motion badge for Canvases already saved.
       if (file != null) ref.invalidate(songHasMotionArtworkProvider);
       return file == null || !ref.mounted ? null : MotionArtwork(file);
@@ -106,6 +122,34 @@ final playerSongMotionArtworkProvider = FutureProvider.autoDispose
 
 Future<Directory> _canvasCache() async =>
     Directory('${(await getTemporaryDirectory()).path}/spotify_canvas');
+
+const _canvasIdsKey = 'spotify_canvas_ids';
+
+/// Spotify ids found by title search, by song source, so a saved Canvas
+/// plays after a restart without searching (or signing in) again.
+Future<Map<String, Object?>> _canvasIds() async {
+  final raw = (await SharedPreferences.getInstance()).getString(_canvasIdsKey);
+  if (raw == null) return {};
+  try {
+    final ids = jsonDecode(raw);
+    return ids is Map<String, Object?> ? ids : {};
+  } on FormatException {
+    return {};
+  }
+}
+
+Future<void> _rememberCanvasId(String source, String id) async {
+  final ids = await _canvasIds()
+    ..[source] = id;
+  // shortcut: forgets the oldest past 2000 songs; use a table if more matter.
+  while (ids.length > 2000) {
+    ids.remove(ids.keys.first);
+  }
+  await (await SharedPreferences.getInstance()).setString(
+    _canvasIdsKey,
+    jsonEncode(ids),
+  );
+}
 
 /// The motion artwork Android Auto's parked-only Canvas screen plays: the
 /// current song's, looked up even while the player screens are not built.
