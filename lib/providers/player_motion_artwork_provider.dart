@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:mornye/providers/download_history_provider.dart';
+import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/services/motion_artwork_folder.dart';
 import 'package:mornye/services/motion_artwork_store.dart';
@@ -105,6 +106,42 @@ final playerSongMotionArtworkProvider = FutureProvider.autoDispose
 
 Future<Directory> _canvasCache() async =>
     Directory('${(await getTemporaryDirectory()).path}/spotify_canvas');
+
+/// The motion artwork Android Auto's parked-only Canvas screen plays: the
+/// current song's, looked up even while the player screens are not built.
+final carMotionArtworkSourceProvider = FutureProvider.autoDispose<String?>((
+  ref,
+) async {
+  final item = ref.watch(currentMediaItemProvider).value;
+  if (item == null) return null;
+  final artwork = await ref.watch(
+    playerSongMotionArtworkProvider((
+      album: item.album ?? '',
+      artist: item.artist ?? '',
+      source: item.extras?['source']?.toString() ?? '',
+      title: item.title,
+    )).future,
+  );
+  return artwork?.source;
+});
+
+Future<void> _carWrite = Future.value();
+
+/// Hands CanvasCarScreen the source through `spotify_canvas/now`; empty
+/// stops the car's video.
+void writeCarMotionArtwork(String? source) {
+  _carWrite = _carWrite.then((_) async {
+    try {
+      final dir = await _canvasCache();
+      await dir.create(recursive: true);
+      final next = File('${dir.path}/now.tmp');
+      await next.writeAsString(source ?? '');
+      await next.rename('${dir.path}/now');
+    } catch (error) {
+      AppLogger('CarMotionArtwork').w('Write failed: $error');
+    }
+  });
+}
 
 /// A song row's motion badge: its album's saved animated cover, or a
 /// Spotify Canvas saved from playing it. Never asks Spotify or extensions.
