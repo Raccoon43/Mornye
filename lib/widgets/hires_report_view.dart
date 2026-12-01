@@ -240,8 +240,13 @@ abstract final class HiResSongColors {
   static Color of(BuildContext context, int slot) {
     final theme = Theme.of(context);
     if (slot >= count) return theme.colorScheme.outline;
-    return (theme.brightness == Brightness.dark ? _dark : _light)[slot];
+    return on(theme.brightness, slot);
   }
+
+  /// The color in [slot] (below [count]) on a [brightness] surface, for
+  /// drawings that do not follow the theme.
+  static Color on(Brightness brightness, int slot) =>
+      (brightness == Brightness.dark ? _dark : _light)[slot % count];
 }
 
 /// The average spectra of several songs on one chart, a line per song.
@@ -344,7 +349,11 @@ class _SpectrumPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
         textScaler: textScaler,
       )..layout();
-      text.paint(canvas, Offset(x(hz) - text.width / 2, plot.height + 6));
+      try {
+        text.paint(canvas, Offset(x(hz) - text.width / 2, plot.height + 6));
+      } finally {
+        text.dispose();
+      }
     }
 
     // Last to first, so the first songs, which have a color of their own,

@@ -11,6 +11,7 @@ import 'package:mornye/services/media_kit_playback_deck.dart';
 import 'package:mornye/services/notification_service.dart';
 import 'package:mornye/services/update_progress_notifications.dart';
 import 'package:mornye/l10n/l10n.dart';
+import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/utils/string_utils.dart';
 import 'package:mornye/widgets/app_alert_dialog.dart';
 import 'package:mornye/widgets/app_action_button.dart';
@@ -43,6 +44,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
   bool _isDownloading = false;
   double _progress = 0;
   String _statusText = '';
+
+  /// Why the last attempt failed. Shown in the dialog, as a page message
+  /// would sit behind it.
+  String? _notice;
+
+  /// Room for a release's written notes; a bare commit list is cut here.
+  static const int _changelogLimit = 8096;
   static final RegExp _whatsNewPattern = RegExp(
     r"###?\s*What'?s\s*New\s*\n",
     caseSensitive: false,
@@ -55,6 +63,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
   static final RegExp _listPattern = RegExp(r'^[-*]\s+(.+)$');
   static final RegExp _subListPattern = RegExp(r'^\s+[-*]\s+(.+)$');
   static final RegExp _boldPattern = RegExp(r'\*\*([^*]+)\*\*');
+  // *Emphasis*, but not a lone asterisk such as in "2 * 3".
+  static final RegExp _emphasisPattern = RegExp(
+    r'(?<![*\w])\*([^*\s][^*]*)\*(?![*\w])',
+  );
   static final RegExp _codePattern = RegExp(r'`([^`]+)`');
 
   /// Set once a desktop update needs one more step from the user: quitting
@@ -70,11 +82,23 @@ class _UpdateDialogState extends State<UpdateDialog> {
   }
 
   Future<void> _openReleasePage() async {
-    final uri = Uri.parse(widget.updateInfo.downloadUrl);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    setState(() => _notice = null);
+    final uri = Uri.tryParse(widget.updateInfo.downloadUrl);
+    var opened = false;
+    try {
+      opened =
+          uri != null &&
+          await canLaunchUrl(uri) &&
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
     }
-    if (mounted && !widget.forced) Navigator.pop(context);
+    if (!mounted) return;
+    if (!opened) {
+      setState(() => _notice = context.l10n.announcementUnableToOpenLink);
+    } else if (!widget.forced) {
+      Navigator.pop(context);
+    }
   }
 
   Future<void> _downloadAndInstall() async {
@@ -92,6 +116,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       _isDownloading = true;
       _progress = 0;
       _statusText = context.l10n.updateStartingDownload;
+      _notice = null;
     });
 
     final notificationService = NotificationService();
@@ -163,11 +188,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
         setState(() {
           _isDownloading = false;
           _statusText = context.l10n.updateDownloadFailed;
+          _notice = context.l10n.updateFailedMessage;
         });
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.updateFailedMessage)),
-        );
       }
     }
   }
@@ -179,6 +201,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       _isDownloading = true;
       _progress = 0;
       _statusText = context.l10n.updateStartingDownload;
+      _notice = null;
     });
 
     try {
@@ -228,10 +251,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
       setState(() {
         _isDownloading = false;
         _statusText = context.l10n.updateDownloadFailed;
+        _notice = context.l10n.updateFailedMessage;
       });
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.updateFailedMessage)));
     }
   }
 
@@ -244,8 +265,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
   /// `exit` asks nobody, so the audio device is given back here.
   Future<Never> _quitForUpdate() async {
-    await MediaKitPlaybackDeck.releaseOutputs();
-    DesktopDiagnostics.instance?.endSession();
+    if (isDesktopPlatform) {
+      await MediaKitPlaybackDeck.releaseOutputs();
+      DesktopDiagnostics.instance?.endSession();
+    }
     exit(0);
   }
 
@@ -458,6 +481,18 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     ),
                   ),
                 ],
+                if (!_isDownloading && _notice != null) ...[
+                  const SizedBox(height: 12),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      _notice!,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.error,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
 
                 if (_isDownloading)
@@ -470,9 +505,6 @@ class _UpdateDialogState extends State<UpdateDialog> {
                             onPressed: () => Navigator.pop(context),
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
                             ),
                             child: Text(context.l10n.dialogCancel),
                           ),
@@ -505,9 +537,6 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           }),
                           style: FilledButton.styleFrom(
                             padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
                           ),
                         ),
                       ),
@@ -524,9 +553,6 @@ class _UpdateDialogState extends State<UpdateDialog> {
                                 style: TextButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 12,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
                                   ),
                                 ),
                                 child: Text(
@@ -548,9 +574,6 @@ class _UpdateDialogState extends State<UpdateDialog> {
                                 style: OutlinedButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 12,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
                                   ),
                                 ),
                                 child: Text(context.l10n.updateLater),
@@ -606,6 +629,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
           (m) => m.group(1) ?? '',
         );
         itemText = itemText.replaceAllMapped(
+          _emphasisPattern,
+          (m) => m.group(1) ?? '',
+        );
+        itemText = itemText.replaceAllMapped(
           _codePattern,
           (m) => m.group(1) ?? '',
         );
@@ -626,8 +653,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
     }
 
     var formatted = formattedLines.join('\n').trim();
-    if (formatted.length > 2000) {
-      formatted = '${formatted.substring(0, 2000)}...';
+    if (formatted.length > _changelogLimit) {
+      formatted = '${formatted.substring(0, _changelogLimit)}...';
     }
 
     return formatted.isEmpty ? emptyFallback : formatted;

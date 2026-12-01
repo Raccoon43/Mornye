@@ -259,6 +259,8 @@ void main() {
           expect(find.text('Open'), findsOneWidget);
           await tester.tap(find.text('Save Cover Art'));
           await tester.pump();
+          // The chosen row blinks before its action runs.
+          await tester.pump(const Duration(milliseconds: 120));
           await tester.pump();
         } else {
           await tester.longPress(cells.first);
@@ -271,7 +273,6 @@ void main() {
         await tester.tap(find.text('Sort').hitTestable());
         await tester.pumpAndSettle();
         await tester.tap(find.text('Title (Z-A)'));
-        await tester.tap(find.text('Apply'));
         await tester.pumpAndSettle();
         expect(
           tester.getRect(find.byKey(const ValueKey('album-album-5'))).left,

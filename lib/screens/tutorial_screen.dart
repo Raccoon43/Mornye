@@ -10,6 +10,7 @@ import 'package:mornye/utils/adaptive_layout.dart';
 import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/widgets/animation_utils.dart';
 import 'package:mornye/widgets/scroll_edge_fade.dart';
+import 'package:mornye/widgets/app_icon.dart';
 import 'package:mornye/widgets/app_icon_button.dart';
 import 'package:mornye/widgets/app_loading_indicator.dart';
 import 'package:mornye/widgets/app_progress_indicator.dart';
@@ -99,7 +100,7 @@ class _TutorialScreenState extends ConsumerState<TutorialScreen> {
       mornye: MornyeMotion.fast,
     );
 
-    final scaffold = Scaffold(
+    final tutorial = Scaffold(
       backgroundColor: colorScheme.surface,
       body: SafeArea(
         child: _desktopColumn(
@@ -303,6 +304,14 @@ class _TutorialScreenState extends ConsumerState<TutorialScreen> {
         ),
       ),
     );
+    // System back turns to the previous page, as the on-screen arrow does.
+    final scaffold = PopScope(
+      canPop: _currentPage == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _prevPage();
+      },
+      child: tutorial,
+    );
     if (!isDesktopPlatform) return scaffold;
     // Enter moves on, as the default button of a desktop window would.
     return CallbackShortcuts(
@@ -347,7 +356,11 @@ class _TutorialScreenState extends ConsumerState<TutorialScreen> {
                     color: colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: Icon(feature.$1, size: 24, color: colorScheme.primary),
+                  child: AppIcon.adaptive(
+                    feature.$1,
+                    size: 24,
+                    color: colorScheme.primary,
+                  ),
                 ),
                 const SizedBox(width: 20),
                 Expanded(
@@ -383,7 +396,7 @@ class _AnimatedReadyCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
+          AppIcon.adaptive(
             Icons.lightbulb_rounded,
             color: colorScheme.onPrimaryContainer,
             size: 28,
@@ -449,6 +462,7 @@ class _InteractiveSearchExampleState extends State<_InteractiveSearchExample> {
             controller: _controller,
             hintText: context.l10n.tutorialSearchHint,
             clearTooltip: context.l10n.dialogClear,
+            samplesBackdrop: false,
             onClear: () => setState(() => _showResult = false),
             onChanged: (value) {
               setState(() {
@@ -798,7 +812,7 @@ class _TutorialPage extends StatelessWidget {
                         color: colorScheme.primary.withValues(alpha: 0.15),
                         shape: BoxShape.circle,
                       ),
-                      child: Icon(
+                      child: AppIcon.adaptive(
                         icon,
                         size: iconSize,
                         color: colorScheme.primary,

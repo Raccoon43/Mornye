@@ -25,6 +25,14 @@ final motionArtworkFolderProvider = Provider((ref) => MotionArtworkFolder());
 /// album's `cover.mp4`.
 typedef PlayerArtworkSong = ({String album, String artist, String source});
 
+/// A song for the players' artwork: its title also finds its Spotify Canvas.
+typedef PlayerCanvasSong = ({
+  String album,
+  String artist,
+  String source,
+  String title,
+});
+
 /// Player and local album pages read artwork saved by downloads or re-enrich.
 /// Opening either must never search extensions or download more artwork.
 final playerMotionArtworkProvider = FutureProvider.autoDispose
@@ -63,10 +71,7 @@ final songMotionArtworkProvider = FutureProvider.autoDispose
 /// connected. Both players watch this
 /// same provider so they share one decoder.
 final playerSongMotionArtworkProvider = FutureProvider.autoDispose
-    .family<
-      MotionArtwork?,
-      ({String album, String artist, String source, String title})
-    >((ref, song) async {
+    .family<MotionArtwork?, PlayerCanvasSong>((ref, song) async {
       // A song already playing when the user connects Spotify looks again.
       void retry() => ref.invalidateSelf();
       spotifySyncService.connection.addListener(retry);

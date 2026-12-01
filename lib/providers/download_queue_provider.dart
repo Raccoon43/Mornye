@@ -759,6 +759,9 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     String? playlistName,
     int? playlistPosition,
     bool streamOnly = false,
+
+    /// Saves beside an existing file of the same name instead of skipping.
+    bool keepBoth = false,
   }) {
     final settings = ref.read(settingsProvider);
     updateSettings(settings);
@@ -773,7 +776,8 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
       qualityOverride: qualityOverride,
       playlistName: playlistName,
       playlistPosition: playlistPosition,
-      preserveQualityVariant: !streamOnly && settings.allowQualityVariants,
+      preserveQualityVariant:
+          !streamOnly && (keepBoth || settings.allowQualityVariants),
       networkDownloadFolder: streamOnly ? '' : settings.networkDownloadFolder,
       streamOnly: streamOnly,
     );
@@ -991,7 +995,24 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     String id, {
     required String error,
     required DownloadErrorType errorType,
+    int? providersTried,
+    String? service,
   }) {
+    final providerId = service?.trim() ?? '';
+    if (errorType == DownloadErrorType.notFound &&
+        providersTried == 1 &&
+        providerId.isNotEmpty) {
+      final name = ref
+          .read(extensionProvider)
+          .extensions
+          .where((extension) => extension.id == providerId)
+          .firstOrNull
+          ?.displayName
+          .trim();
+      error = notFoundOnProvider(
+        name == null || name.isEmpty ? providerId : name,
+      );
+    }
     updateItemStatus(
       id,
       DownloadStatus.failed,
@@ -1514,13 +1535,13 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
   }
 
   void removeItem(String id) {
-    final removedItem = state.items.where((item) => item.id == id).firstOrNull;
+    final removedItem = state.lookup.byItemId[id];
     _locallyCancelledItemIds.remove(id);
     state = state.withoutItem(id);
     _saveQueueToStorage();
 
     // Clean stale album RG entries when a track is removed from the queue.
-    // Only purge for items that were NOT completed — completed items' RG data
+    // Only purge for items that were NOT completed: completed items' RG data
     // must survive removal because album gain is computed after the last track
     // finishes, by which time earlier completed tracks have been removed.
     if (removedItem != null && removedItem.status != DownloadStatus.completed) {

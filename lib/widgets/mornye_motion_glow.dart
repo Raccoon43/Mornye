@@ -27,6 +27,7 @@ class MornyeMotionGlow extends ConsumerStatefulWidget {
     this.squareArtwork = true,
     this.artworkAspectRatio,
     this.fadeStart = 0.58,
+    this.immersion = 0,
   });
 
   /// The motion artwork of the current track, if it has one.
@@ -42,6 +43,10 @@ class MornyeMotionGlow extends ConsumerStatefulWidget {
   final bool squareArtwork;
   final double? artworkAspectRatio;
   final double fadeStart;
+
+  /// See [mornyeArtworkHeight]. Over a cover that fills the screen the one
+  /// colour leaves and the soft copy stays to the lower edge.
+  final double immersion;
 
   /// How far the soft copy of the video is blurred, in logical pixels.
   static const softSigma = 24.0;
@@ -71,19 +76,69 @@ class MornyeMotionGlow extends ConsumerStatefulWidget {
     ],
   );
 
+  /// The soft copy over a cover that fills the screen: it comes in behind
+  /// the lyric line and stays behind the song and its timeline. The same
+  /// stops as [softMask], so one runs into the other.
+  static const softImmersiveMask = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    stops: [0, 0.35, 0.55, 1],
+    colors: [
+      Color(0x00000000),
+      Color(0xff000000),
+      Color(0xff000000),
+      Color(0xff000000),
+    ],
+  );
+
+  /// The soft copy's mask while the cover grows. Its lower edge stays clear
+  /// for most of the way: the copy ends at the cover's edge, which is only
+  /// then near the screen's.
+  static LinearGradient softMaskAt(double immersion) {
+    if (immersion <= 0) return softMask;
+    if (immersion >= 1) return softImmersiveMask;
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      stops: [0, ui.lerpDouble(0.4, 0.35, immersion)!, 0.55, 1],
+      colors: [
+        const Color(0x00000000),
+        const Color(0xff000000),
+        const Color(0xff000000),
+        Color.from(
+          alpha: immersion * immersion * immersion,
+          red: 0,
+          green: 0,
+          blue: 0,
+        ),
+      ],
+    );
+  }
+
   @override
   ConsumerState<MornyeMotionGlow> createState() => _MornyeMotionGlowState();
 }
 
 class _MornyeMotionGlowState extends ConsumerState<MornyeMotionGlow> {
   final _video = ShownArtworkVideo();
+  bool _keepVideoMounted = true;
+
+  @override
+  void didUpdateWidget(MornyeMotionGlow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible && !_keepVideoMounted) {
+      _keepVideoMounted = true;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    if (reducedMotion ||
-        !ref.watch(mornyeLiquidGlassProvider) ||
-        !ref.watch(settingsProvider.select((s) => s.motionArtworkEnabled))) {
+    final allowed =
+        !reducedMotion &&
+        ref.watch(mornyeLiquidGlassProvider) &&
+        ref.watch(settingsProvider.select((s) => s.motionArtworkEnabled));
+    if (!allowed || (!widget.visible && !_keepVideoMounted)) {
       _video.clear();
     } else {
       _video.watch(ref, widget.videoUrl, resolving: widget.resolvingVideo);
@@ -95,6 +150,7 @@ class _MornyeMotionGlowState extends ConsumerState<MornyeMotionGlow> {
       size,
       squareArtwork: widget.squareArtwork,
       aspectRatio: widget.artworkAspectRatio,
+      immersion: widget.immersion,
     );
     final fadeTop = artworkHeight * widget.fadeStart;
     final fade = artworkHeight - fadeTop;
@@ -105,19 +161,27 @@ class _MornyeMotionGlowState extends ConsumerState<MornyeMotionGlow> {
         opacity: shows && widget.visible ? 1 : 0,
         duration: motion.duration,
         curve: motion.curve,
-        child: !shows
+        onEnd: () {
+          if (mounted && !widget.visible && _keepVideoMounted) {
+            setState(() => _keepVideoMounted = false);
+          }
+        },
+        child: !shows || (!widget.visible && !_keepVideoMounted)
             ? const SizedBox.expand()
             : RepaintBoundary(
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: fadeTop + fade * MornyeMotionGlow.colourStart,
-                      bottom: 0,
-                      child: _OneColour(controller: controller),
-                    ),
+                    // The soft copy covers all of it once the cover fills the
+                    // screen, so it leaves without a fade of its own.
+                    if (widget.immersion < 1)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: fadeTop + fade * MornyeMotionGlow.colourStart,
+                        bottom: 0,
+                        child: _OneColour(controller: controller),
+                      ),
                     Positioned(
                       left: 0,
                       right: 0,
@@ -127,6 +191,7 @@ class _MornyeMotionGlowState extends ConsumerState<MornyeMotionGlow> {
                         controller: controller,
                         videoSize: videoSize,
                         artworkHeight: artworkHeight,
+                        immersion: widget.immersion,
                       ),
                     ),
                   ],
@@ -217,24 +282,28 @@ class _SoftVideo extends StatelessWidget {
     required this.controller,
     required this.videoSize,
     required this.artworkHeight,
+    this.immersion = 0,
   });
 
   final VideoPlayerController controller;
   final Size videoSize;
   final double artworkHeight;
+  final double immersion;
+
+  static final _softBlur = ui.ImageFilter.blur(
+    sigmaX: MornyeMotionGlow.softSigma,
+    sigmaY: MornyeMotionGlow.softSigma,
+    tileMode: TileMode.clamp,
+  );
 
   @override
   Widget build(BuildContext context) => ShaderMask(
     blendMode: BlendMode.dstIn,
-    shaderCallback: MornyeMotionGlow.softMask.createShader,
+    shaderCallback: MornyeMotionGlow.softMaskAt(immersion).createShader,
     // The blur spreads past its box, where the mask would not reach it.
     child: ClipRect(
       child: ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(
-          sigmaX: MornyeMotionGlow.softSigma,
-          sigmaY: MornyeMotionGlow.softSigma,
-          tileMode: TileMode.clamp,
-        ),
+        imageFilter: _softBlur,
         child: ClipRect(
           child: LayoutBuilder(
             builder: (context, constraints) => OverflowBox(

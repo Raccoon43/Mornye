@@ -20,6 +20,8 @@ import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.android.TransparencyMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterShellArgs
+import io.flutter.embedding.engine.renderer.FlutterRenderer
+import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import com.ryanheise.audioservice.AudioServicePlugin
@@ -63,6 +65,9 @@ class MainActivity: FlutterFragmentActivity() {
     internal var backendChannel: MethodChannel? = null
     internal var audioOutputChannel: MethodChannel? = null
     internal var concertCalendarChannel: MethodChannel? = null
+    internal var surfaceChannel: MethodChannel? = null
+    internal var surfaceRenderer: FlutterRenderer? = null
+    internal var surfaceListener: FlutterUiDisplayListener? = null
     internal val coreBackend: CoreBackend by lazy { createCoreBackend(applicationContext) }
     private val nativeBackendMethods = setOf(
         "isAndroidTv",
@@ -162,8 +167,6 @@ class MainActivity: FlutterFragmentActivity() {
     internal val setupFolderPickerStore by lazy {
         SetupFolderPickerStore(getSharedPreferences("setup_folder_picker", Context.MODE_PRIVATE))
     }
-    internal val safScanLock = Any()
-    internal var safScanProgress = SafScanProgress()
     internal var downloadProgressStreamJob: Job? = null
     internal var downloadProgressConnection: AtomicReference<CoreDownloadProgress?>? = null
     internal var downloadProgressEventSink: EventChannel.EventSink? = null
@@ -173,9 +176,6 @@ class MainActivity: FlutterFragmentActivity() {
     internal var libraryScanProgressEventSink: EventChannel.EventSink? = null
     internal var lastLibraryScanProgressPayload: String? = null
     internal var flutterBackCallback: OnBackPressedCallback? = null
-    @Volatile internal var safScanCancel = false
-    @Volatile internal var safScanPaused = false
-    @Volatile internal var safScanActive = false
     internal val safTreeLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { activityResult ->
@@ -494,6 +494,7 @@ class MainActivity: FlutterFragmentActivity() {
         concertCalendarChannel = null
         audioOutputChannel?.setMethodCallHandler(null)
         audioOutputChannel = null
+        unregisterSurfaceChannel()
         libraryStorageReceiver?.let {
             try {
                 unregisterReceiver(it)
@@ -503,8 +504,7 @@ class MainActivity: FlutterFragmentActivity() {
         // The backend belongs to the process/shared Flutter engine and download
         // service. Activity recreation must not shut it down (or wait for its
         // active scans/downloads on the UI thread).
-        stopDownloadProgressStream()
-        stopLibraryScanProgressStream()
+        detachProgressStreams()
         super.onDestroy()
     }
 
@@ -530,8 +530,9 @@ class MainActivity: FlutterFragmentActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         registerConcertCalendarChannel(messenger)
         registerAudioOutputChannel(messenger)
+        registerSurfaceChannel(flutterEngine)
 
-        registerProgressStreams(messenger)
+        attachProgressStreams(messenger)
 
         // Replaces the playback subset the engine registered without an
         // Activity (see SharedEngineChannels) with every backend method.

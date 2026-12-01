@@ -108,6 +108,8 @@ class _Library implements LibraryDatabase {
     required bool includeLocal,
     int limit = 40,
     int offset = 0,
+    bool typosOnly = false,
+    bool Function()? isCancelled,
   }) async => (hits[kind] ?? const []).take(limit).toList();
 
   @override
@@ -210,6 +212,9 @@ List<String> _titles(List<MediaItem> items) => [
 ];
 
 void main() {
+  // The cover store hashes a fetched file over the backend channel first.
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('the root shows song, album, artist and playlist tabs', () async {
     final tabs = await _browser().children(AudioService.browsableRootId);
 

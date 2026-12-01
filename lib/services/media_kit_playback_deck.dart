@@ -517,10 +517,13 @@ class MediaKitPlaybackDeck implements PlaybackDeck, QueuedPlaybackDeck {
   /// device at every song change. `seeking` reads `yes` until that decision
   /// is made, and nothing while the file still loads.
   Future<void> _drainOnceStarted(int token, int revision) async {
-    for (var attempt = 0; attempt < _startPolls; attempt++) {
+    final watch = Stopwatch()..start();
+    var delayMs = _startPoll.inMilliseconds;
+    while (watch.elapsed < _startPollTimeout) {
       if (_disposed || token != _token || revision != _nextRevision) return;
       if (await _engine.getProperty('seeking') == 'no') break;
-      await Future<void>.delayed(_startPoll);
+      await Future<void>.delayed(Duration(milliseconds: delayMs));
+      if (delayMs < 40) delayMs = math.min(40, delayMs * 2);
     }
     // A newer queued song or source owns the setting by now.
     if (_disposed || token != _token || revision != _nextRevision) return;
@@ -531,7 +534,7 @@ class MediaKitPlaybackDeck implements PlaybackDeck, QueuedPlaybackDeck {
 
   /// Ten seconds: a song that has not started by then loses only the
   /// retained device, not its ending.
-  static const _startPolls = 500;
+  static const _startPollTimeout = Duration(seconds: 10);
 
   @override
   Future<void> clearNextSource() async {
@@ -795,11 +798,11 @@ class MediaKitPlaybackDeck implements PlaybackDeck, QueuedPlaybackDeck {
     if (playing && _state == PlaybackDeckState.playing) await _engine.play();
   }
 
-  // mpv's volume is cubic: 100 * cbrt(linear gain). The equalizer gain may
-  // add up to +12 dB, within the volume-max the engine sets.
+  // mpv's volume is cubic: 100 * cbrt(linear gain). The equalizer gain and a
+  // normalization raise may add up to +12 dB, within the engine's volume-max.
   double get _mpvVolume {
     final linear =
-        _gain.clamp(0.0, 1.0) *
+        _gain.clamp(0.0, 4.0) *
         playbackOutputVolume.value *
         math.pow(10, _chainGainDb / 20);
     return 100 * math.pow(linear.clamp(0.0, 4.0), 1 / 3).toDouble();
@@ -845,6 +848,7 @@ class MediaKitPlaybackDeck implements PlaybackDeck, QueuedPlaybackDeck {
     bool allowFixedVolume = false,
     bool dapExclusive = false,
     int usbMaxSampleRate = 0,
+    bool usbDitherHighPass = false,
   }) => _load(path, requiresDsd: requiresDsd);
 
   Future<void> _load(String source, {bool requiresDsd = false}) async {
@@ -1015,6 +1019,18 @@ class MediaKitPlaybackDeck implements PlaybackDeck, QueuedPlaybackDeck {
         'balance',
       if (settings.compressor && _missingFilters.contains('acompressor'))
         'compressor',
+      for (final (type, name) in const [
+        (EqualizerFilterType.lowShelf, 'lowshelf'),
+        (EqualizerFilterType.highShelf, 'highshelf'),
+      ])
+        if (settings.parametric &&
+            _missingFilters.contains(name) &&
+            settings.filters.any(
+              (filter) => filter.enabled && filter.type == type,
+            ))
+          type == EqualizerFilterType.lowShelf
+              ? 'low shelf filter'
+              : 'high shelf filter',
     ];
     if (missing.isEmpty) return null;
     return 'The ${missing.join(' and ')} is not available in this system '

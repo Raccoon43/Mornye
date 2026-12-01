@@ -6,11 +6,11 @@ import 'package:mornye/l10n/l10n.dart';
 import 'package:mornye/models/theme_settings.dart';
 import 'package:mornye/providers/song_lyrics_offset_provider.dart';
 import 'package:mornye/providers/theme_provider.dart';
-import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/widgets/app_bottom_sheet.dart';
 import 'package:mornye/widgets/app_icon_button.dart';
 import 'package:mornye/widgets/app_slider.dart';
 import 'package:mornye/widgets/lyrics_text_scale.dart';
+import 'package:mornye/widgets/settings_form.dart';
 import 'package:mornye/widgets/settings_group.dart';
 import 'package:mornye/widgets/slider_value_header.dart';
 
@@ -30,29 +30,15 @@ class LyricsSizeSetting extends ConsumerWidget {
       icon: const Icon(Icons.restart_alt),
     );
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: settingsRowPadding(context, const EdgeInsets.all(16)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (context.isMornye)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    context.l10n.lyricsTextSize,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                Text(percent),
-                reset,
-              ],
-            )
-          else
-            SliderValueHeader(
-              title: context.l10n.lyricsTextSize,
-              value: percent,
-              trailing: reset,
-            ),
+          SliderValueHeader(
+            title: context.l10n.lyricsTextSize,
+            value: percent,
+            trailing: reset,
+          ),
           LyricsTextScale(
             child: Text(
               context.l10n.lyricsTextPreview,
@@ -177,25 +163,11 @@ class _LyricsOffsetSlider extends StatelessWidget {
         ? title
         : '${l10n.lyricsOffset}, $title';
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: settingsRowPadding(context, const EdgeInsets.all(16)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (context.isMornye)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                Text(value),
-                reset,
-              ],
-            )
-          else
-            SliderValueHeader(title: title, value: value, trailing: reset),
+          SliderValueHeader(title: title, value: value, trailing: reset),
           if (subtitle != null)
             Text(
               subtitle!,
@@ -207,12 +179,14 @@ class _LyricsOffsetSlider extends StatelessWidget {
             value: offsetMs.toDouble(),
             min: -kMaxLyricsOffsetMs.toDouble(),
             max: kMaxLyricsOffsetMs.toDouble(),
-            divisions: kMaxLyricsOffsetMs * 2 ~/ 100,
+            centered: true,
             label: value,
             semanticLabel: semanticLabel,
             semanticFormatterCallback: format,
-            onChanged: (value) => onChanged(value.round(), persist: false),
-            onChangeEnd: (value) => onChanged(value.round(), persist: true),
+            onChanged: (value) =>
+                onChanged((value / 100).round() * 100, persist: false),
+            onChangeEnd: (value) =>
+                onChanged((value / 100).round() * 100, persist: true),
           ),
         ],
       ),
@@ -270,27 +244,18 @@ class LyricsBlurSetting extends ConsumerWidget {
     final style = Theme.of(context).textTheme.headlineSmall;
     final sigma = strength * 2.4;
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: settingsRowPadding(context, const EdgeInsets.all(16)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  context.l10n.lyricsBlur,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              Text(format(strength)),
-              AppIconButton(
-                tooltip: context.l10n.libraryFilterReset,
-                onPressed: strength == 1
-                    ? null
-                    : () => notifier.setLyricsBlur(1),
-                icon: const Icon(Icons.restart_alt),
-              ),
-            ],
+          SliderValueHeader(
+            title: context.l10n.lyricsBlur,
+            value: format(strength),
+            trailing: AppIconButton(
+              tooltip: context.l10n.libraryFilterReset,
+              onPressed: strength == 1 ? null : () => notifier.setLyricsBlur(1),
+              icon: const Icon(Icons.restart_alt),
+            ),
           ),
           Text(
             context.l10n.lyricsBlurSubtitle,

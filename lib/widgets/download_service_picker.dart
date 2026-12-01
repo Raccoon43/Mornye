@@ -13,6 +13,7 @@ import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/widgets/app_bottom_sheet.dart';
 import 'package:mornye/widgets/mornye_chrome.dart';
+import 'package:mornye/widgets/settings_group.dart';
 
 class DownloadServicePicker extends ConsumerStatefulWidget {
   final String? trackName;
@@ -76,7 +77,7 @@ class DownloadServicePicker extends ConsumerStatefulWidget {
         if (isDesktopPlatform) return content;
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          child: MornyeGlassPanel.overlay(child: content),
+          child: MornyeGlassPanel.overlay(refracts: false, child: content),
         );
       },
     );
@@ -169,6 +170,21 @@ class _DownloadServicePickerState extends ConsumerState<DownloadServicePicker> {
               widget.onSelect(quality.id, _selectedService);
             },
           ),
+      // A provider without quality choices downloads at the saved quality,
+      // as it does when the app does not ask.
+      if (qualityOptions.isEmpty && hasProviders)
+        _QualityOption(
+          title: context.l10n.dialogDownload,
+          subtitle: context.l10n.downloadNoQualityChoices,
+          icon: Icons.download,
+          onTap: () {
+            Navigator.pop(context);
+            widget.onSelect(
+              ref.read(settingsProvider).audioQuality,
+              _selectedService,
+            );
+          },
+        ),
     ];
 
     return SafeArea(
@@ -265,7 +281,7 @@ class _DownloadServicePickerState extends ConsumerState<DownloadServicePicker> {
                   ),
                 )
               else
-                ...qualityRows,
+                SettingsGroup(connected: true, children: qualityRows),
             ],
 
             const SizedBox(height: 16),
@@ -374,23 +390,11 @@ class _QualityOption extends StatelessWidget {
         ),
       );
     }
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-      leading: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: colorScheme.primaryContainer,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Icon(icon, color: colorScheme.onPrimaryContainer, size: 20),
-      ),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
-      subtitle: subtitle.isNotEmpty
-          ? Text(
-              subtitle,
-              style: TextStyle(color: colorScheme.onSurfaceVariant),
-            )
-          : null,
+    // A row of the sheet's connected group, like the other menus.
+    return SettingsItem(
+      icon: icon,
+      title: title,
+      subtitle: subtitle.isEmpty ? null : subtitle,
       onTap: onTap,
     );
   }

@@ -226,20 +226,25 @@ class PlayerLyricsSection extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         AppIcon(
-          Icons.lyrics_outlined,
+          metadata.instrumental ? Icons.music_note : Icons.lyrics_outlined,
           size: 40,
           color: colorScheme.onSurfaceVariant,
         ),
         const SizedBox(height: 12),
         Text(
-          metadata.onlineSearchMissed
+          metadata.instrumental
+              ? context.l10n.trackInstrumental
+              : metadata.onlineSearchFailed
+              ? context.l10n.nowPlayingLyricsSearchFailed
+              : metadata.onlineSearchMissed
               ? context.l10n.nowPlayingNoLyricsOnline
               : context.l10n.nowPlayingNoLyrics,
+          textAlign: TextAlign.center,
           style: Theme.of(
             context,
           ).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
         ),
-        if (metadata.canSearchOnline) ...[
+        if (metadata.canSearchOnline && !metadata.instrumental) ...[
           const SizedBox(height: 16),
           ExpressiveButton(
             tonal: true,
@@ -355,26 +360,20 @@ class PlayerLyricsSection extends ConsumerWidget {
         ],
       );
     }
-    final plain = SingleChildScrollView(
+    final plain = CustomScrollView(
       // Leaves room for the options button over the end of the text.
-      padding: EdgeInsets.fromLTRB(24, 16, 24, options == null ? 32 : 80),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          GestureDetector(
-            onLongPress: onShareLyrics == null
-                ? null
-                : () {
-                    HapticFeedback.mediumImpact();
-                    onShareLyrics!(null);
-                  },
-            child: LyricsTextScale(
-              child: _plainLyrics(context, visibility, lyrics),
-            ),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(24, 16, 24, options == null ? 32 : 80),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              LyricsTextScale(child: _plainLyrics(context, visibility, lyrics)),
+              if (_lyricsCredits(context) case final credits?)
+                SliverToBoxAdapter(child: credits),
+            ],
           ),
-          ?_lyricsCredits(context),
-        ],
-      ),
+        ),
+      ],
     );
     if (options == null) return plain;
     return Stack(
@@ -409,6 +408,15 @@ class PlayerLyricsSection extends ConsumerWidget {
           shown(line.translation, visibility.$2) != null,
     );
     final ambientDirection = Directionality.of(context);
+    Widget shareable(Widget child) => GestureDetector(
+      onLongPress: onShareLyrics == null
+          ? null
+          : () {
+              HapticFeedback.mediumImpact();
+              onShareLyrics!(null);
+            },
+      child: child,
+    );
     final directions = _plainLyricDirections[lyrics] ??= (
       text: lyricLineDirections(lyrics.plainText.split('\n')),
       lines: lyricLineDirections(lyrics.lines.map((line) => line.text)),
@@ -418,34 +426,39 @@ class PlayerLyricsSection extends ConsumerWidget {
       // mixing both directions get a text a line, laid out the same.
       final first = directions.text.firstOrNull;
       if (directions.text.every((direction) => direction == first)) {
-        return Text(
-          lyrics.plainText,
-          textDirection: first ?? ambientDirection,
-          style: style,
-          textAlign: TextAlign.center,
+        return SliverToBoxAdapter(
+          child: shareable(
+            Text(
+              lyrics.plainText,
+              textDirection: first ?? ambientDirection,
+              style: style,
+              textAlign: TextAlign.start,
+            ),
+          ),
         );
       }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (index, line) in lyrics.plainText.split('\n').indexed)
-            Text(
-              line,
-              textDirection: directions.text[index] ?? ambientDirection,
-              style: style,
-              textAlign: TextAlign.center,
-            ),
-        ],
+      final lines = lyrics.plainText.split('\n');
+      return SliverList.builder(
+        itemCount: lines.length,
+        itemBuilder: (_, index) => shareable(
+          Text(
+            lines[index],
+            textDirection: directions.text[index] ?? ambientDirection,
+            style: style,
+            textAlign: TextAlign.start,
+          ),
+        ),
       );
     }
     final supplementStyle = Theme.of(context).textTheme.bodyLarge?.copyWith(
       height: 1.4,
       color: colorScheme.onSurfaceVariant,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (index, line) in lyrics.lines.indexed)
+    return SliverList.builder(
+      itemCount: lyrics.lines.length,
+      itemBuilder: (_, index) {
+        final line = lyrics.lines[index];
+        return shareable(
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Column(
@@ -455,7 +468,7 @@ class PlayerLyricsSection extends ConsumerWidget {
                   line.text,
                   textDirection: directions.lines[index] ?? ambientDirection,
                   style: style,
-                  textAlign: TextAlign.center,
+                  textAlign: TextAlign.start,
                 ),
                 for (final supplement in [
                   shown(line.romanization, visibility.$1),
@@ -469,12 +482,13 @@ class PlayerLyricsSection extends ConsumerWidget {
                           directions.lines[index] ??
                           ambientDirection,
                       style: supplementStyle,
-                      textAlign: TextAlign.center,
+                      textAlign: TextAlign.start,
                     ),
               ],
             ),
           ),
-      ],
+        );
+      },
     );
   }
 

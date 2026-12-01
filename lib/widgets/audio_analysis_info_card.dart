@@ -17,10 +17,7 @@ class _AudioInfoCard extends StatelessWidget {
     return AppContentCard(
       elevation: 0,
       color: settingsGroupColor(context),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -78,12 +75,14 @@ class _AudioInfoCard extends StatelessWidget {
                   value: '${(data.sampleRate / 1000).toStringAsFixed(1)} kHz',
                   cs: cs,
                 ),
-                _MetricChip(
-                  icon: Icons.audio_file,
-                  label: context.l10n.audioAnalysisBitDepth,
-                  value: data.bitDepth,
-                  cs: cs,
-                ),
+                // Lossy formats store no bit depth.
+                if (data.bitsPerSample > 0)
+                  _MetricChip(
+                    icon: Icons.audio_file,
+                    label: context.l10n.audioAnalysisBitDepth,
+                    value: data.bitDepth,
+                    cs: cs,
+                  ),
                 if (data.decodedSampleFormat.isNotEmpty)
                   _MetricChip(
                     icon: Icons.data_object,

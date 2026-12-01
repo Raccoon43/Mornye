@@ -13,12 +13,24 @@ import 'package:mornye/widgets/app_action_button.dart';
 import 'package:mornye/widgets/app_alert_dialog.dart';
 import 'package:mornye/widgets/app_text_field.dart';
 import 'package:mornye/widgets/app_bottom_sheet.dart';
+import 'package:mornye/widgets/app_snack_bar.dart';
+import 'package:mornye/widgets/settings_group.dart';
 import 'package:mornye/widgets/app_loading_indicator.dart';
 import 'package:mornye/widgets/expressive_button.dart';
 import 'package:mornye/widgets/cached_cover_image.dart';
 import 'package:mornye/widgets/mornye_chrome.dart';
 
 final _log = AppLogger('PlaylistPicker');
+
+/// "Artist - Album": the name a playlist made from a whole album starts
+/// with, which the listener can still change. The album alone when it has
+/// no artist; null, so the field stays empty, when it has no name.
+String? albumPlaylistName({required String album, String? artist}) {
+  final name = album.trim();
+  if (name.isEmpty) return null;
+  final by = artist?.trim() ?? '';
+  return by.isEmpty ? name : '$by - $name';
+}
 
 Future<void> showAddTrackToPlaylistSheet(
   BuildContext context,
@@ -53,7 +65,7 @@ Future<void> showAddTracksToPlaylistSheet(
         preserveOccurrences: preserveOccurrences,
       );
       return sheetContext.isMornye
-          ? MornyeGlassPanel(tintOpacity: 0.78, child: content)
+          ? MornyeGlassPanel(tintOpacity: 0.78, refracts: false, child: content)
           : content;
     },
   );
@@ -82,6 +94,10 @@ class _PlaylistPickerSheetContentState
   final Set<String> _committedPlaylistIds = {};
   bool _isSubmitting = false;
 
+  /// Why the last write failed. It shows in the sheet, as a page snackbar
+  /// would be painted behind it.
+  String? _notice;
+
   @override
   void initState() {
     super.initState();
@@ -93,7 +109,10 @@ class _PlaylistPickerSheetContentState
 
   Future<void> _handleDone(List<PlaylistPickerSummary> playlists) async {
     if (_isSubmitting) return;
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _notice = null;
+    });
     final notifier = ref.read(libraryCollectionsProvider.notifier);
     final effectiveDisabledIds = <String>{
       ..._committedPlaylistIds,
@@ -122,10 +141,10 @@ class _PlaylistPickerSheetContentState
     } catch (error, stack) {
       _log.e('Failed to add tracks to selected playlists', error, stack);
       if (!mounted) return;
-      setState(() => _isSubmitting = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.friendlyError(error))));
+      setState(() {
+        _isSubmitting = false;
+        _notice = context.friendlyError(error);
+      });
       return;
     }
 
@@ -136,8 +155,9 @@ class _PlaylistPickerSheetContentState
       final name = addedNames.length == 1
           ? addedNames.first
           : addedNames.join(', ');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.collectionAddedToPlaylist(name))),
+      showAppSnackBar(
+        context,
+        content: Text(context.l10n.collectionAddedToPlaylist(name)),
       );
     }
   }
@@ -214,48 +234,67 @@ class _PlaylistPickerSheetContentState
               subtitle: Text(subtitle),
             ),
           if (context.isMornye) const Divider(height: 1),
-          _PlaylistPickerRow(
-            leading: Icon(
-              context.isMornye
-                  ? CupertinoIcons.add_circled
-                  : Icons.add_circle_outline,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            title: Text(context.l10n.collectionCreatePlaylist),
-            enabled: !_isSubmitting,
-            onTap: () async {
-              if (_isSubmitting) return;
-              final name = await promptPlaylistName(
-                context,
-                title: context.l10n.collectionCreatePlaylist,
-                confirmLabel: context.l10n.actionCreate,
-                initialName: widget.playlistNamePrefill,
-                textInputAction: TextInputAction.done,
-                isDefault: true,
-              );
-              if (name == null || name.trim().isEmpty || !context.mounted) {
-                return;
-              }
-              final playlistId = await notifier.createPlaylist(name.trim());
-              await notifier.addTracksToPlaylist(
-                playlistId,
-                widget.tracks,
-                preserveOccurrences: widget.preserveOccurrences,
-              );
-              if (!mounted) return;
-              setState(() {
-                _committedPlaylistIds.add(playlistId);
-                _selectedPlaylistIds.remove(playlistId);
-              });
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
+          ConnectedGroupRow(
+            index: 0,
+            count: 1,
+            child: _PlaylistPickerRow(
+              leading: Icon(
+                context.isMornye
+                    ? CupertinoIcons.add_circled
+                    : Icons.add_circle_outline,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: Text(context.l10n.collectionCreatePlaylist),
+              enabled: !_isSubmitting,
+              onTap: () async {
+                if (_isSubmitting) return;
+                final name = await promptPlaylistName(
+                  context,
+                  title: context.l10n.collectionCreatePlaylist,
+                  confirmLabel: context.l10n.actionCreate,
+                  initialName: widget.playlistNamePrefill,
+                  textInputAction: TextInputAction.done,
+                  isDefault: true,
+                );
+                if (name == null || name.trim().isEmpty || !context.mounted) {
+                  return;
+                }
+                setState(() {
+                  _isSubmitting = true;
+                  _notice = null;
+                });
+                final String playlistId;
+                try {
+                  playlistId = await notifier.createPlaylist(name.trim());
+                  await notifier.addTracksToPlaylist(
+                    playlistId,
+                    widget.tracks,
+                    preserveOccurrences: widget.preserveOccurrences,
+                  );
+                } catch (error, stack) {
+                  _log.e('Failed to create playlist from picker', error, stack);
+                  if (!mounted) return;
+                  setState(() {
+                    _isSubmitting = false;
+                    _notice = context.friendlyError(error);
+                  });
+                  return;
+                }
+                if (!mounted) return;
+                setState(() {
+                  _isSubmitting = false;
+                  _committedPlaylistIds.add(playlistId);
+                  _selectedPlaylistIds.remove(playlistId);
+                });
+                if (!context.mounted) return;
+                showAppSnackBar(
+                  context,
                   content: Text(
                     context.l10n.collectionAddedToPlaylist(name.trim()),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
           Flexible(
             child: ConstrainedBox(
@@ -274,6 +313,9 @@ class _PlaylistPickerSheetContentState
                     );
                   }
                   return ListView.builder(
+                    // Small lists hug their content; long lists scroll lazily.
+                    shrinkWrap: playlists.length <= 8,
+                    padding: EdgeInsets.only(top: context.isMornye ? 0 : 8),
                     itemCount: playlists.length,
                     itemBuilder: (context, index) {
                       final playlist = playlists[index];
@@ -284,44 +326,52 @@ class _PlaylistPickerSheetContentState
                           _selectedPlaylistIds.contains(playlist.id) ||
                           isAlreadyIn;
 
-                      return _PlaylistPickerRow(
-                        leading: _PlaylistPickerThumbnail(
-                          playlist: playlist,
-                          isSelected: !context.isMornye && isSelected,
-                        ),
-                        title: Text(playlist.name),
-                        subtitle: Text(
-                          context.l10n.collectionPlaylistTracks(
-                            playlist.trackCount,
+                      return ConnectedGroupRow(
+                        index: index,
+                        count: playlists.length,
+                        child: _PlaylistPickerRow(
+                          leading: _PlaylistPickerThumbnail(
+                            playlist: playlist,
+                            isSelected: !context.isMornye && isSelected,
                           ),
+                          title: Text(playlist.name),
+                          subtitle: Text(
+                            context.l10n.collectionPlaylistTracks(
+                              playlist.trackCount,
+                            ),
+                          ),
+                          enabled: !isAlreadyIn && !_isSubmitting,
+                          selected: isSelected,
+                          onTap: !isAlreadyIn && !_isSubmitting
+                              ? () {
+                                  if (_isSubmitting) return;
+                                  setState(() {
+                                    if (_selectedPlaylistIds.contains(
+                                      playlist.id,
+                                    )) {
+                                      _selectedPlaylistIds.remove(playlist.id);
+                                    } else {
+                                      _selectedPlaylistIds.add(playlist.id);
+                                    }
+                                  });
+                                }
+                              : null,
                         ),
-                        enabled: !isAlreadyIn && !_isSubmitting,
-                        selected: isSelected,
-                        onTap: !isAlreadyIn && !_isSubmitting
-                            ? () {
-                                if (_isSubmitting) return;
-                                setState(() {
-                                  if (_selectedPlaylistIds.contains(
-                                    playlist.id,
-                                  )) {
-                                    _selectedPlaylistIds.remove(playlist.id);
-                                  } else {
-                                    _selectedPlaylistIds.add(playlist.id);
-                                  }
-                                });
-                              }
-                            : null,
                       );
                     },
                   );
                 },
-                loading: () => const Center(
-                  child: AppLoadingIndicator(size: 24, strokeWidth: 2),
+                loading: () => const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(
+                    heightFactor: 1,
+                    child: AppLoadingIndicator(size: 24, strokeWidth: 2),
+                  ),
                 ),
                 error: (_, _) => Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                   child: Text(
-                    context.l10n.collectionNoPlaylistsYet,
+                    context.l10n.collectionPlaylistsLoadFailed,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
@@ -331,6 +381,19 @@ class _PlaylistPickerSheetContentState
             ),
           ),
           const SizedBox(height: 8),
+          if (_notice case final notice?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: SizedBox(
+                width: double.infinity,
+                child: Text(
+                  notice,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: SizedBox(

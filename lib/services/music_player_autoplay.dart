@@ -8,6 +8,7 @@ Future<void> resetAutoplayLearning({MusicPlayerRuntime? runtime}) async {
   await target.personalization.reset();
   await target.taste.reset();
   await target.ranker.reset();
+  await target.suggestionOutcomes.reset();
   final handler = target.handler;
   if (handler == null || handler.isDisposed) return;
   handler._configurePersonalization();
@@ -101,11 +102,7 @@ Future<List<PlayableMedia>> loadAutoplayLibrary(
         artist: data['artistName'] as String? ?? '',
         album: data['albumName'] as String? ?? '',
         genre: data['genre'] as String?,
-        artUri: cover == null || cover.isEmpty
-            ? null
-            : cover.startsWith('/')
-            ? Uri.file(cover).toString()
-            : cover,
+        artUri: cover == null ? null : normalizeArtUri(cover),
         duration: seconds == null ? null : Duration(seconds: seconds),
         bitDepth: readPositiveInt(data['bitDepth']),
         sampleRate: readPositiveInt(data['sampleRate']),
@@ -487,6 +484,7 @@ class _MusicAutoplay {
         !handler._disposed &&
         index >= 0 &&
         index < media.length &&
+        media[index].kind.isSong &&
         media.length - index - 1 < 3 &&
         _pending == null &&
         _attempt != (media[index].source, handler._sessionQueueRevision);
@@ -503,6 +501,9 @@ class _MusicAutoplay {
     final pending = _pending;
     if (pending != null) return pending;
     final seed = handler._media[handler._index];
+    // Songs never follow, nor take their cue from, a station, an episode
+    // or an audiobook file.
+    if (!seed.kind.isSong) return;
     final attempt = (seed.source, handler._sessionQueueRevision);
     if (_attempt == attempt) return;
     _attempt = attempt;
@@ -524,8 +525,9 @@ class _MusicAutoplay {
     final media = handler._media;
     final session = [
       for (final i in [...handler._playHistory, handler._index])
-        if (i >= 0 && i < media.length) media[i],
-      if (handler._index >= 0) ...media.skip(handler._index + 1),
+        if (i >= 0 && i < media.length && media[i].kind.isSong) media[i],
+      if (handler._index >= 0)
+        ...media.skip(handler._index + 1).where((item) => item.kind.isSong),
     ];
     final runtime = handler._runtime;
     final (sound, taste) = await (
@@ -557,11 +559,13 @@ class _MusicAutoplay {
       // Re-check the live queue after I/O: quick skips and manual additions
       // must not duplicate entries or replace the user's selected track.
       final current = handler._media[handler._index];
+      if (!current.kind.isSong) return;
       final upcoming = handler._media.skip(handler._index + 1).toList();
       if (upcoming.length >= 3) return;
       final recent = handler._playHistory
           .where((i) => i >= 0 && i < handler._media.length)
           .map((i) => handler._media[i])
+          .where((item) => item.kind.isSong)
           .toList();
       final runtime = handler._runtime;
       final learning = runtime.personalization.enabled;
@@ -605,6 +609,7 @@ class _MusicAutoplay {
               weights: weights,
               randomSeed: handler._random.nextInt(1 << 31),
               at: DateTime.now(),
+              output: runtime.personalization.output,
               limit: 6 - upcoming.length,
             ),
             debugLabel: 'autoplay-ranking',
@@ -671,6 +676,7 @@ class _AutoplayRanking {
     required this.weights,
     required this.randomSeed,
     required this.at,
+    required this.output,
     required this.limit,
   });
 
@@ -684,6 +690,7 @@ class _AutoplayRanking {
   final Map<String, double> weights;
   final int randomSeed;
   final DateTime at;
+  final AutoplayOutput output;
   final int limit;
 }
 
@@ -708,6 +715,7 @@ List<AutoplayPick> _rankPersonalizedAutoplay(_AutoplayRanking input) {
             _learningTrack(track),
             previous: learningSeed,
             at: input.at,
+            output: input.output,
           ),
     exploration: exploration == null
         ? null

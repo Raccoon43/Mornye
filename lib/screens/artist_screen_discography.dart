@@ -50,55 +50,57 @@ extension _ArtistScreenDiscography on _ArtistScreenState {
             ),
             // Material sheets separate the header by space; dividers are Mornye's.
             if (context.isMornye) const Divider(height: 1),
-            if (albums.isNotEmpty)
-              _DiscographyOptionTile(
-                icon: Icons.library_music,
-                title: context.l10n.discographyDownloadAll,
-                subtitle: context.l10n.discographyDownloadAllSubtitle(
-                  totalTracks,
-                  albums.length,
+            ..._discographyOptions(context, [
+              if (albums.isNotEmpty)
+                _DiscographyOptionTile(
+                  icon: Icons.library_music,
+                  title: context.l10n.discographyDownloadAll,
+                  subtitle: context.l10n.discographyDownloadAllSubtitle(
+                    totalTracks,
+                    albums.length,
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _downloadAlbums(pageContext, albums);
+                  },
                 ),
+              if (albumsOnly.isNotEmpty)
+                _DiscographyOptionTile(
+                  icon: Icons.album,
+                  title: context.l10n.discographyAlbumsOnly,
+                  subtitle: context.l10n.discographyAlbumsOnlySubtitle(
+                    albumTracks,
+                    albumsOnly.length,
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _downloadAlbums(pageContext, albumsOnly);
+                  },
+                ),
+              if (singles.isNotEmpty)
+                _DiscographyOptionTile(
+                  icon: Icons.music_note,
+                  title: context.l10n.discographySinglesOnly,
+                  subtitle: context.l10n.discographySinglesOnlySubtitle(
+                    singleTracks,
+                    singles.length,
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _downloadAlbums(pageContext, singles);
+                  },
+                ),
+              _DiscographyOptionTile(
+                icon: Icons.checklist,
+                title: context.l10n.discographySelectAlbums,
+                subtitle: context.l10n.discographySelectAlbumsSubtitle,
+                showDivider: false,
                 onTap: () {
                   Navigator.pop(context);
-                  _downloadAlbums(pageContext, albums);
+                  enterSelectionMode(albums.first.id);
                 },
               ),
-            if (albumsOnly.isNotEmpty)
-              _DiscographyOptionTile(
-                icon: Icons.album,
-                title: context.l10n.discographyAlbumsOnly,
-                subtitle: context.l10n.discographyAlbumsOnlySubtitle(
-                  albumTracks,
-                  albumsOnly.length,
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  _downloadAlbums(pageContext, albumsOnly);
-                },
-              ),
-            if (singles.isNotEmpty)
-              _DiscographyOptionTile(
-                icon: Icons.music_note,
-                title: context.l10n.discographySinglesOnly,
-                subtitle: context.l10n.discographySinglesOnlySubtitle(
-                  singleTracks,
-                  singles.length,
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  _downloadAlbums(pageContext, singles);
-                },
-              ),
-            _DiscographyOptionTile(
-              icon: Icons.checklist,
-              title: context.l10n.discographySelectAlbums,
-              subtitle: context.l10n.discographySelectAlbumsSubtitle,
-              showDivider: false,
-              onTap: () {
-                Navigator.pop(context);
-                enterSelectionMode(albums.first.id);
-              },
-            ),
+            ]),
             const SizedBox(height: 8),
           ],
         ),
@@ -119,6 +121,7 @@ extension _ArtistScreenDiscography on _ArtistScreenState {
               ),
               child: MornyeGlassPanel(
                 tintOpacity: 0.78,
+                refracts: false,
                 child: Builder(builder: buildSheet),
               ),
             )
@@ -140,7 +143,20 @@ extension _ArtistScreenDiscography on _ArtistScreenState {
         },
       );
     } else {
-      _fetchAndQueueAlbums(albums, settings.defaultService, null);
+      // With no service chosen in Settings the first one installed takes
+      // the songs, as it does for a single song or album.
+      final service = resolveEffectiveDownloadService(
+        settings.defaultService,
+        ref.read(extensionProvider),
+      );
+      if (service.isEmpty) {
+        showAppSnackBar(
+          context,
+          content: Text(context.l10n.extensionsNoDownloadProvider),
+        );
+        return;
+      }
+      _fetchAndQueueAlbums(albums, service, null);
     }
   }
 
@@ -226,22 +242,25 @@ extension _ArtistScreenDiscography on _ArtistScreenState {
       Navigator.of(context, rootNavigator: true).pop();
     }
 
-    if (failedCount > 0 && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.discographyFailedToFetch)),
-      );
-    }
-
     if (allTracks.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.discographyNoAlbums)),
+        showAppSnackBar(
+          context,
+          content: Text(
+            discographyFetchMessage(context.l10n, failedAlbums: failedCount),
+          ),
         );
       }
       return;
     }
 
     if (addToPlaylist) {
+      if (failedCount > 0 && mounted) {
+        showAppSnackBar(
+          context,
+          content: Text(context.l10n.discographyFailedToFetch),
+        );
+      }
       await showAddTracksToPlaylistSheet(context, ref, allTracks);
       return;
     }
@@ -250,7 +269,7 @@ extension _ArtistScreenDiscography on _ArtistScreenState {
     final skipExisting =
         settings.deduplicateDownloads && !settings.allowQualityVariants;
     final historyLookups = allTracks
-        .map(historyLookupForTrack)
+        .map((track) => historyLookupForTrack(track, matchAlbum: true))
         .toList(growable: false);
     final existingHistoryKeys = skipExisting
         ? await ref.read(
@@ -277,10 +296,13 @@ extension _ArtistScreenDiscography on _ArtistScreenState {
 
     if (tracksToQueue.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.l10n.discographySkippedDownloaded(0, skippedCount),
+        showAppSnackBar(
+          context,
+          content: Text(
+            discographyFetchMessage(
+              context.l10n,
+              failedAlbums: failedCount,
+              outcome: context.l10n.snackbarAllAlreadyQueued(skippedCount),
             ),
           ),
         );
@@ -302,11 +324,17 @@ extension _ArtistScreenDiscography on _ArtistScreenState {
               tracksToQueue.length,
               skippedCount,
             )
-          : context.l10n.discographyAddedToQueue(tracksToQueue.length);
+          : context.l10n.snackbarAddedTracksToQueue(tracksToQueue.length);
 
       showAppSnackBar(
         context,
-        content: Text(message),
+        content: Text(
+          discographyFetchMessage(
+            context.l10n,
+            failedAlbums: failedCount,
+            outcome: message,
+          ),
+        ),
         action: buildViewQueueSnackBarAction(context),
       );
     }
@@ -353,6 +381,28 @@ extension _ArtistScreenDiscography on _ArtistScreenState {
     return [];
   }
 }
+
+/// The message after fetching an artist's albums: [outcome] carries the note
+/// that some albums failed, and without songs it says why there are none.
+@visibleForTesting
+String discographyFetchMessage(
+  AppLocalizations l10n, {
+  required int failedAlbums,
+  String? outcome,
+}) {
+  if (outcome == null) {
+    return failedAlbums > 0
+        ? l10n.discographyFetchFailedAll
+        : l10n.discographyNoAlbums;
+  }
+  return failedAlbums > 0
+      ? '$outcome\n${l10n.discographyFailedToFetch}'
+      : outcome;
+}
+
+/// The options as Mornye's plain list or as one Material connected group.
+List<Widget> _discographyOptions(BuildContext context, List<Widget> rows) =>
+    context.isMornye ? rows : [SettingsGroup(connected: true, children: rows)];
 
 class _DiscographyOptionTile extends StatelessWidget {
   final IconData icon;
@@ -415,22 +465,11 @@ class _DiscographyOptionTile extends StatelessWidget {
         ),
       );
     }
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-      leading: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: colorScheme.secondaryContainer,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Icon(icon, color: colorScheme.onSecondaryContainer, size: 24),
-      ),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
-      subtitle: Text(
-        subtitle,
-        style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12),
-      ),
-      trailing: Icon(Icons.chevron_right, color: colorScheme.onSurfaceVariant),
+    // A row of the sheet's connected group, like the other menus.
+    return SettingsItem(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
       onTap: onTap,
     );
   }

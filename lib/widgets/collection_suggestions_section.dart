@@ -8,11 +8,13 @@ import 'package:mornye/providers/library_collections_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/services/collection_suggestions.dart';
 import 'package:mornye/theme/app_tokens.dart';
+import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/utils/adaptive_layout.dart';
 import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/widgets/app_icon.dart';
 import 'package:mornye/widgets/app_bottom_sheet.dart';
 import 'package:mornye/widgets/app_icon_button.dart';
+import 'package:mornye/widgets/app_snack_bar.dart';
 import 'package:mornye/widgets/cached_cover_image.dart';
 import 'package:mornye/widgets/desktop/track_list_table.dart';
 import 'package:mornye/widgets/playlist_picker_sheet.dart';
@@ -85,13 +87,12 @@ class _CollectionSuggestionsSliverState
         ref.read(libraryCollectionsProvider).playlistById(playlistId)?.name ??
         '';
     final l10n = context.l10n;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          added
-              ? l10n.collectionAddedToPlaylist(name)
-              : l10n.collectionAlreadyInPlaylist(name),
-        ),
+    showAppSnackBar(
+      context,
+      content: Text(
+        added
+            ? l10n.collectionAddedToPlaylist(name)
+            : l10n.collectionAlreadyInPlaylist(name),
       ),
     );
   }
@@ -195,13 +196,17 @@ class _CollectionSuggestionsSliverState
       sliver: SliverList.list(
         children: [
           header,
-          for (final track in tracks)
-            _SuggestionRow(
+          for (final (index, track) in tracks.indexed)
+            TrackCardSegment.at(
               key: ValueKey('suggestion:${track.source}:${track.id}'),
-              track: track,
-              addTooltip: addTooltip,
-              onAdd: () => _add(track),
-              onDownload: () => _download(track),
+              index: index,
+              count: tracks.length,
+              child: _SuggestionRow(
+                track: track,
+                addTooltip: addTooltip,
+                onAdd: () => _add(track),
+                onDownload: () => _download(track),
+              ),
             ),
         ],
       ),
@@ -220,7 +225,13 @@ class _SuggestionsHeader extends StatelessWidget {
     final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 4, 4),
+      // Lines up with the covers of flat rows; a step inside a filled run.
+      padding: EdgeInsetsDirectional.fromSTEB(
+        connectedRunTitleInset,
+        0,
+        context.isMornye ? 4 : connectedRunTrailingInset,
+        8,
+      ),
       child: Row(
         children: [
           Expanded(
@@ -302,7 +313,6 @@ class _SuggestionsHeader extends StatelessWidget {
 
 class _SuggestionRow extends ConsumerWidget {
   const _SuggestionRow({
-    super.key,
     required this.track,
     required this.addTooltip,
     required this.onAdd,
@@ -319,7 +329,7 @@ class _SuggestionRow extends ConsumerWidget {
     final size = context.tokens.coverCompact;
     final cover = track.coverUrl?.trim() ?? '';
     return TrackCard(
-      style: TrackCardStyle.flat,
+      style: collectionTrackCardStyle(context),
       leadingArtwork: true,
       leading: ClipRRect(
         borderRadius: context.tokens.borderRadiusThumb,
@@ -355,6 +365,7 @@ class _SuggestionRow extends ConsumerWidget {
         context,
         ref,
         track,
+        held: true,
       ),
     );
   }

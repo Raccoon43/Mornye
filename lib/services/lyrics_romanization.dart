@@ -21,8 +21,7 @@ import 'package:mornye/utils/lyrics_parser.dart';
 
 final _log = AppLogger('LyricsRomanization');
 
-// Gzipped, but not named .gz: Android's packager unzips such assets and
-// drops the extension, so the name would not load.
+// Not `.gz`: the Android build unpacks and renames assets with that ending.
 const pinyinDataAsset = 'assets/romanization/pinyin.bin';
 
 /// Loads the Chinese reading data once, off the UI thread, the first time

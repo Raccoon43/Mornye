@@ -1,4 +1,3 @@
-import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mornye/l10n/l10n.dart';
 import 'package:mornye/models/unified_library_item.dart';
@@ -9,6 +8,7 @@ import 'package:mornye/theme/app_tokens.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/utils/file_access.dart';
 import 'package:mornye/utils/string_utils.dart';
+import 'package:mornye/utils/user_facing_error.dart';
 import 'package:mornye/widgets/app_action_button.dart';
 import 'package:mornye/widgets/app_bottom_sheet.dart';
 import 'package:mornye/widgets/app_icon.dart';
@@ -141,7 +141,7 @@ class _HiResBatchCheckState extends State<HiResBatchCheck> {
       } on StateError catch (e) {
         entry.error = e.message;
       } catch (e) {
-        entry.error = e.toString();
+        entry.error = userFacingErrorMessage(e);
       }
       if (!mounted) return;
       setState(() => _current++);
@@ -229,82 +229,94 @@ class _HiResBatchCheckState extends State<HiResBatchCheck> {
       fontSize: 15,
       height: 1.35,
     );
-    return ListView(
+    return CustomScrollView(
       controller: widget.controller,
-      shrinkWrap: true,
-      padding: EdgeInsets.only(bottom: tokens.gapLg),
-      children: [
-        Padding(
-          // In line with the sheet title and the rows below.
-          padding: EdgeInsets.fromLTRB(tokens.gapXl, 0, tokens.gapXl, 8),
-          child: _done
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final line in _summary())
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Text(line, style: secondary),
-                      ),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l10n.hiResBatchProgress(_current + 1, total),
-                      style: secondary,
-                    ),
-                    const SizedBox(height: 10),
-                    AppProgressIndicator.linear(value: _current / total),
-                  ],
-                ),
-        ),
-        if (_showsChart)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              tokens.gapXl,
-              tokens.gapSm,
-              tokens.gapXl,
-              tokens.gapSm,
-            ),
-            child: HiResSpectrumOverlay(
-              lines: [
-                for (final entry in _entries)
-                  if (entry.slot case final slot?)
-                    (
-                      db: entry.result!.report!.spectrumDb,
-                      stepHz: entry.result!.report!.spectrumStepHz,
-                      color: HiResSongColors.of(context, slot),
-                    ),
-              ],
-            ),
-          ),
-        for (final (index, entry) in _entries.indexed)
-          ..._row(context, index, entry),
-        if (_done && _entries.any((entry) => entry.result != null))
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              tokens.gapXl,
-              tokens.gapMd,
-              tokens.gapXl,
-              0,
-            ),
-            child: mornye
-                ? AppActionButton(
-                    outlined: true,
-                    tonal: true,
-                    onPressed: _share,
-                    icon: const Icon(Icons.share_outlined),
-                    label: Text(l10n.hiResReportShare),
+      shrinkWrap: _entries.length <= 8,
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            // In line with the sheet title and the rows below.
+            padding: EdgeInsets.fromLTRB(tokens.gapXl, 0, tokens.gapXl, 8),
+            child: _done
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final line in _summary())
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(line, style: secondary),
+                        ),
+                    ],
                   )
-                : ExpressiveButton(
-                    tonal: true,
-                    onPressed: _share,
-                    icon: const Icon(Icons.share_outlined, size: 20),
-                    child: Text(l10n.hiResReportShare),
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.hiResBatchProgress(_current + 1, total),
+                        style: secondary,
+                      ),
+                      const SizedBox(height: 10),
+                      AppProgressIndicator.linear(value: _current / total),
+                    ],
                   ),
           ),
+        ),
+        if (_showsChart)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                tokens.gapXl,
+                tokens.gapSm,
+                tokens.gapXl,
+                tokens.gapSm,
+              ),
+              child: HiResSpectrumOverlay(
+                lines: [
+                  for (final entry in _entries)
+                    if (entry.slot case final slot?)
+                      (
+                        db: entry.result!.report!.spectrumDb,
+                        stepHz: entry.result!.report!.spectrumStepHz,
+                        color: HiResSongColors.of(context, slot),
+                      ),
+                ],
+              ),
+            ),
+          ),
+        SliverList.builder(
+          itemCount: _entries.length,
+          itemBuilder: (context, index) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _row(context, index, _entries[index]),
+          ),
+        ),
+        if (_done && _entries.any((entry) => entry.result != null))
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                tokens.gapXl,
+                tokens.gapMd,
+                tokens.gapXl,
+                0,
+              ),
+              child: mornye
+                  ? AppActionButton(
+                      outlined: true,
+                      tonal: true,
+                      onPressed: _share,
+                      icon: const Icon(Icons.share_outlined),
+                      label: Text(l10n.hiResReportShare),
+                    )
+                  : ExpressiveButton(
+                      tonal: true,
+                      onPressed: _share,
+                      icon: const Icon(Icons.share_outlined, size: 20),
+                      child: Text(l10n.hiResReportShare),
+                    ),
+            ),
+          ),
+        SliverToBoxAdapter(child: SizedBox(height: tokens.gapLg)),
       ],
     );
   }
@@ -331,14 +343,10 @@ class _HiResBatchCheckState extends State<HiResBatchCheck> {
         statusColor = cs.error;
       }
     } else if (reading) {
-      leading = SizedBox(
+      leading = const SizedBox(
         width: 24,
         height: 24,
-        child: Center(
-          child: context.isMornye
-              ? const CupertinoActivityIndicator()
-              : const AppLoadingIndicator(size: 20, strokeWidth: 2.5),
-        ),
+        child: Center(child: AppLoadingIndicator(size: 20, strokeWidth: 2.5)),
       );
       status = l10n.hiResBatchReading;
     } else if (waiting) {

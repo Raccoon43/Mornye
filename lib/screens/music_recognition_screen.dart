@@ -43,9 +43,15 @@ class MusicRecognitionScreen extends ConsumerStatefulWidget {
 
 class _MusicRecognitionScreenState
     extends ConsumerState<MusicRecognitionScreen> {
+  late final AppLifecycleListener _lifecycle;
+
+  /// Set while the system settings are open for blocked microphone access.
+  bool _awaitingSettings = false;
+
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
     if (widget.listenOnOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_listen());
@@ -59,6 +65,25 @@ class _MusicRecognitionScreenState
       unawaited(ref.read(musicPlayerControllerProvider).togglePlayPause(true));
     }
     await ref.read(musicRecognitionProvider.notifier).start();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openSettings() async {
+    _awaitingSettings = true;
+    await ref.read(musicRecognitionProvider.notifier).openSettings();
+  }
+
+  // Access turned on in the settings would otherwise still read as off.
+  void _onResume() {
+    if (!_awaitingSettings || !mounted) return;
+    _awaitingSettings = false;
+    final phase = ref.read(musicRecognitionProvider).phase;
+    if (phase == RecognitionPhase.permissionDenied) unawaited(_listen());
   }
 
   Future<void> _clearHistory() async {
@@ -112,73 +137,78 @@ class _MusicRecognitionScreenState
         actionLabel: state.canOpenSettings
             ? l10n.setupOpenSettings
             : l10n.recognizePermissionAllow,
-        onAction: state.canOpenSettings ? controller.openSettings : _listen,
+        onAction: state.canOpenSettings ? _openSettings : _listen,
       ),
     };
 
-    return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          AppSliverHeader.page(
-            title: l10n.recognizeTitle,
-            actions: history.isEmpty || state.isBusy
-                ? null
-                : [
-                    AppIconButton(
-                      tooltip: l10n.recognizeClearHistory,
-                      icon: const AppIcon.adaptive(Icons.delete_sweep_outlined),
-                      onPressed: _clearHistory,
-                    ),
-                  ],
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(inset, 8, inset, 16),
-              child: AnimatedSwitcher(
-                duration: motion.duration,
-                switchInCurve: motion.curve,
-                // Listening turns into searching in place.
-                child: KeyedSubtree(
-                  key: ValueKey((
-                    state.phase == RecognitionPhase.processing
-                        ? RecognitionPhase.listening
-                        : state.phase,
-                    state.song?.historyKey,
-                  )),
-                  child: stage,
+    return MornyeSettingsTheme(
+      child: Scaffold(
+        body: CustomScrollView(
+          slivers: [
+            AppSliverHeader.page(
+              title: l10n.recognizeTitle,
+              actions: history.isEmpty || state.isBusy
+                  ? null
+                  : [
+                      AppIconButton(
+                        tooltip: l10n.recognizeClearHistory,
+                        icon: const AppIcon.adaptive(
+                          Icons.delete_sweep_outlined,
+                        ),
+                        onPressed: _clearHistory,
+                      ),
+                    ],
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(inset, 8, inset, 16),
+                child: AnimatedSwitcher(
+                  duration: motion.duration,
+                  switchInCurve: motion.curve,
+                  switchOutCurve: motion.leaving,
+                  // Listening turns into searching in place.
+                  child: KeyedSubtree(
+                    key: ValueKey((
+                      state.phase == RecognitionPhase.processing
+                          ? RecognitionPhase.listening
+                          : state.phase,
+                      state.song?.historyKey,
+                    )),
+                    child: stage,
+                  ),
                 ),
               ),
             ),
-          ),
-          if (history.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: SettingsSectionHeader(title: l10n.recognizeHistory),
-            ),
-            SliverSettingsGroup(
-              margin: EdgeInsets.symmetric(horizontal: inset),
-              itemCount: history.length,
-              itemBuilder: (context, index) {
-                final song = history[index];
-                return ListTile(
-                  leading: _Cover(url: song.coverUrl, size: 48, thumb: true),
-                  title: Text(
-                    song.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    song.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  enabled: !state.isBusy,
-                  onTap: () => controller.show(song),
-                );
-              },
-            ),
+            if (history.isNotEmpty) ...[
+              SliverToBoxAdapter(
+                child: SettingsSectionHeader(title: l10n.recognizeHistory),
+              ),
+              SliverSettingsGroup(
+                margin: EdgeInsets.symmetric(horizontal: inset),
+                itemCount: history.length,
+                itemBuilder: (context, index) {
+                  final song = history[index];
+                  return ListTile(
+                    leading: _Cover(url: song.coverUrl, size: 48, thumb: true),
+                    title: Text(
+                      song.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      song.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    enabled: !state.isBusy,
+                    onTap: () => controller.show(song),
+                  );
+                },
+              ),
+            ],
+            const NavBarSliverSpacer(),
           ],
-          const NavBarSliverSpacer(),
-        ],
+        ),
       ),
     );
   }
@@ -527,6 +557,10 @@ class _ResultStageState extends ConsumerState<_ResultStage> {
     final theme = Theme.of(context);
     final tokens = context.tokens;
     final l10n = context.l10n;
+    // Without the built-in player the song opens in another app.
+    final playLabel = ref.watch(playerUiEnabledProvider)
+        ? l10n.recognizePlay
+        : l10n.trackMetadataPlay;
     final webUrl =
         song.webUrl ??
         (song.key.isEmpty ? null : 'https://www.shazam.com/track/${song.key}');
@@ -550,9 +584,7 @@ class _ResultStageState extends ConsumerState<_ResultStage> {
               ? () => _play(match)
               : () => Navigator.of(context).pop(song.searchQuery),
           icon: Icon(match != null ? Icons.play_arrow : Icons.search),
-          label: Text(
-            match != null ? l10n.recognizePlay : l10n.recognizeSearch,
-          ),
+          label: Text(match != null ? playLabel : l10n.recognizeSearch),
         );
       },
     );
@@ -561,7 +593,8 @@ class _ResultStageState extends ConsumerState<_ResultStage> {
       if (webUrl != null)
         AppActionButton(
           tonal: true,
-          outlined: true,
+          // Mornye fills every non-outlined button with the accent.
+          outlined: context.isMornye,
           onPressed: () => _openInShazam(webUrl),
           icon: const Icon(Icons.open_in_new),
           label: Text(l10n.recognizeOpenInShazam),

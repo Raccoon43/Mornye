@@ -5,6 +5,7 @@ import 'package:mornye/services/hires_check_service.dart';
 import 'package:mornye/services/audio_analysis_jobs.dart';
 import 'package:mornye/services/network_audio_analysis_input.dart';
 import 'package:mornye/theme/mornye_theme.dart';
+import 'package:mornye/utils/user_facing_error.dart';
 import 'package:mornye/widgets/app_action_button.dart';
 import 'package:mornye/widgets/app_content_card.dart';
 import 'package:mornye/widgets/settings_group.dart';
@@ -88,7 +89,7 @@ class _HiResCheckCardState extends State<HiResCheckCard> {
     } on StateError catch (e) {
       error = e.message;
     } catch (e) {
-      error = e.toString();
+      error = userFacingErrorMessage(e);
     }
     if (!mounted || requestId != _requestId) return;
     setState(() {
@@ -130,10 +131,7 @@ class _HiResCheckCardState extends State<HiResCheckCard> {
     return AppContentCard(
       elevation: 0,
       color: settingsGroupColor(context),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Padding(
         padding: EdgeInsets.all(mornye ? 20 : 16),
         child: Column(
@@ -144,20 +142,17 @@ class _HiResCheckCardState extends State<HiResCheckCard> {
                 Expanded(
                   child: Text(
                     l10n.hiResCheckTitle,
-                    style: TextStyle(
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       color: cs.onSurface,
                       fontWeight: FontWeight.w600,
-                      fontSize: 17,
                     ),
                   ),
                 ),
                 if (_checking)
-                  SizedBox(
+                  const SizedBox(
                     width: 20,
                     height: 20,
-                    child: mornye
-                        ? const CupertinoActivityIndicator()
-                        : const AppLoadingIndicator(size: 20, strokeWidth: 2.5),
+                    child: AppLoadingIndicator(size: 20, strokeWidth: 2.5),
                   )
                 else if (mornye && (result != null || _error != null)) ...[
                   if (onShare != null)

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mornye/services/metadata_autofill_service.dart';
 import 'package:mornye/services/metadata_cover_resources.dart';
 import 'package:mornye/utils/isrc_utils.dart';
+import 'package:mornye/utils/string_utils.dart';
 import 'package:mornye/widgets/cached_cover_image.dart';
 
 class MetadataCandidateTile extends StatelessWidget {
@@ -152,12 +153,12 @@ class _MetadataCandidateArtworkState extends State<_MetadataCandidateArtwork> {
             const SizedBox(height: 3),
             Text(
               '${details.width}×${details.height} · '
-              '${(details.bytes / 1024).toStringAsFixed(1)} KB',
+              '${formatBytes(details.bytes)}',
               maxLines: 2,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: colorScheme.primary,
-                fontSize: 9,
+                fontSize: 11,
                 height: 1.1,
               ),
             ),

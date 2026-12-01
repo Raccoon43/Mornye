@@ -308,14 +308,25 @@ extension _HomeTabSearchWideUI on _HomeTabState {
         option == HomeSearchSortOption.durationDesc) {
       return items;
     }
-    return sortHomeSearchItems<Track>(
+    if (_sortedCollectionsMode != option) {
+      _sortedCollectionsMode = option;
+      _sortedCollectionsCache.clear();
+    }
+    final cached = _sortedCollectionsCache[items];
+    if (cached != null) return cached;
+    final sorted = sortHomeSearchItems<Track>(
       items: items,
       option: option,
       nameOf: (item) => item.name,
       artistOf: (item) => item.artistName,
       durationOf: (item) => item.duration,
       dateOf: (item) => item.releaseDate,
+      albumOf: (item) => item.albumName,
+      discOf: (item) => item.discNumber,
+      trackOf: (item) => item.trackNumber,
     );
+    _sortedCollectionsCache[items] = sorted;
+    return sorted;
   }
 
   /// A filtered kind: [count] covers from [cell] in as many columns as the
@@ -532,12 +543,13 @@ class _SearchTopSongCard extends ConsumerWidget {
             ),
           ),
         );
-    void showOptions({Offset? position}) =>
+    void showOptions({Offset? position, bool held = false}) =>
         TrackCollectionQuickActions.showTrackOptionsSheet(
           context,
           ref,
           track,
           position: position,
+          held: held,
           hasLocalPlaybackCandidate: isInHistory || isInLocalLibrary,
         );
     return _SearchTopResultCard(
@@ -556,7 +568,7 @@ class _SearchTopSongCard extends ConsumerWidget {
         isInLocalLibrary: isInLocalLibrary,
         onDownload: onDownload,
       ),
-      onLongPress: showOptions,
+      onLongPress: () => showOptions(held: true),
       onContextMenu: (position) => showOptions(position: position),
       trailing: IconButton(
         tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
@@ -616,8 +628,8 @@ class _SearchTopCollectionCard extends StatelessWidget {
       ),
       trailing: Padding(
         padding: const EdgeInsetsDirectional.only(end: 12),
-        child: Icon(
-          CupertinoIcons.chevron_forward,
+        child: AppIcon.adaptive(
+          Icons.chevron_right,
           size: 14,
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
@@ -676,12 +688,13 @@ class _SearchSongCoverCell extends ConsumerWidget {
     // The Library grids' cover corners.
     final radius = BorderRadius.circular(mornye ? 8 : 12);
 
-    void showOptions({Offset? position}) =>
+    void showOptions({Offset? position, bool held = false}) =>
         TrackCollectionQuickActions.showTrackOptionsSheet(
           context,
           ref,
           track,
           position: position,
+          held: held,
           hasLocalPlaybackCandidate: isInHistory || isInLocalLibrary,
         );
 
@@ -733,7 +746,7 @@ class _SearchSongCoverCell extends ConsumerWidget {
             isInLocalLibrary: isInLocalLibrary,
             onDownload: onDownload,
           ),
-          onLongPress: showOptions,
+          onLongPress: () => showOptions(held: true),
           borderRadius: radius,
           // The M3 hover state layer; a pointer press shows as a state
           // layer rather than a ripple.
@@ -758,7 +771,7 @@ class _SearchSongCoverCell extends ConsumerWidget {
                       child: PreviewButton(
                         track: track,
                         size: 28,
-                        dense: true,
+                        dense: isDesktopPlatform,
                         overArtwork: true,
                       ),
                     ),
@@ -841,17 +854,18 @@ class _SearchCoverCell extends StatelessWidget {
         color: colorScheme.onSurfaceVariant,
       ),
     );
-    // CachedCoverImage decodes at this size times the pixel ratio, on one
-    // axis so a cover that is not square keeps its proportions.
-    final image = hasCover
-        ? CachedCoverImage(
-            imageUrl: item.coverUrl!,
-            width: extent,
-            height: extent,
-            fit: BoxFit.cover,
-            errorWidget: (_, _, _) => placeholder,
-          )
-        : placeholder;
+    // No width or height inside SizedBox.square, so the cover decodes once a
+    // desktop resize settles instead of at every size on the way.
+    final image = SizedBox.square(
+      dimension: extent,
+      child: hasCover
+          ? CachedCoverImage(
+              imageUrl: item.coverUrl!,
+              fit: BoxFit.cover,
+              errorWidget: (_, _, _) => placeholder,
+            )
+          : placeholder,
+    );
     final cover = Semantics(
       label:
           '${l10n.dialogDownload} '

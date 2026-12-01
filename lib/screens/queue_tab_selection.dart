@@ -15,6 +15,44 @@ extension _QueueTabSelectionActions on _QueueTabState {
     }
   }
 
+  /// A long press on a song of the [filterMode] page: selects it, or the
+  /// range up to it from the song selected last, then follows the finger
+  /// over more songs.
+  void _holdToSelect(
+    String filterMode,
+    UnifiedLibraryItem item,
+    List<UnifiedLibraryItem> visibleItems,
+  ) {
+    // A slide replaces that range with the songs it passes.
+    final before = {..._selectedIds};
+    if (_isSelectionMode) {
+      _selectRangeTo(item.id, visibleItems);
+    } else {
+      _enterSelectionMode(item.id);
+    }
+    _slideSelect.begin(item.id);
+    if (!_slideSelect.isActive) return;
+    _slideSelectFilter = filterMode;
+    _slideSelectItems = visibleItems;
+    _slideSelectItemIds = [for (final entry in visibleItems) entry.id];
+    _slideSelectBase = before;
+  }
+
+  void _applySlideSelection(Object anchor, Object current) {
+    final base = _slideSelectBase;
+    if (base == null || !mounted) return;
+    _setState(() {
+      applySlideSelection(
+        selected: _selectedIds,
+        base: base,
+        visibleItems: _slideSelectItemIds,
+        anchor: anchor as String,
+        target: current as String,
+      );
+      _selectionAnchorId = current;
+    });
+  }
+
   void _startLibraryTrackDrag() {
     _setState(() => _isDraggingLibraryTrack = true);
     _hideSelectionOverlay();
@@ -265,8 +303,9 @@ extension _QueueTabSelectionActions on _QueueTabState {
     );
 
     if (totalTracks == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.snackbarSelectedPlaylistsEmpty)),
+      showAppSnackBar(
+        context,
+        content: Text(context.l10n.snackbarSelectedPlaylistsEmpty),
       );
       return;
     }
@@ -299,7 +338,8 @@ extension _QueueTabSelectionActions on _QueueTabState {
     final extensionState = ref.read(extensionProvider);
     final queueNotifier = ref.read(downloadQueueProvider.notifier);
 
-    void enqueueAll({String? qualityOverride, String? service}) {
+    /// False when no extension can download, which it says itself.
+    bool enqueueAll({String? qualityOverride, String? service}) {
       final svc =
           service ??
           resolveEffectiveDownloadService(
@@ -308,11 +348,12 @@ extension _QueueTabSelectionActions on _QueueTabState {
           );
       if (svc.isEmpty) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.extensionsNoDownloadProvider)),
+          showAppSnackBar(
+            context,
+            content: Text(context.l10n.extensionsNoDownloadProvider),
           );
         }
-        return;
+        return false;
       }
       queueNotifier.addBatchesToQueue(
         [
@@ -325,6 +366,7 @@ extension _QueueTabSelectionActions on _QueueTabState {
         svc,
         qualityOverride: qualityOverride,
       );
+      return true;
     }
 
     if (settings.askQualityBeforeDownload || settings.allowQualityVariants) {
@@ -333,7 +375,7 @@ extension _QueueTabSelectionActions on _QueueTabState {
         trackName: context.l10n.tracksCount(totalTracks),
         artistName: context.l10n.playlistsCount(selectedPlaylists.length),
         onSelect: (quality, service) {
-          enqueueAll(qualityOverride: quality, service: service);
+          if (!enqueueAll(qualityOverride: quality, service: service)) return;
           if (!mounted) return;
           _exitPlaylistSelectionMode();
           showAppSnackBar(
@@ -343,7 +385,7 @@ extension _QueueTabSelectionActions on _QueueTabState {
         },
       );
     } else {
-      enqueueAll();
+      if (!enqueueAll()) return;
       _exitPlaylistSelectionMode();
       showAppSnackBar(
         context,
@@ -373,8 +415,9 @@ extension _QueueTabSelectionActions on _QueueTabState {
 
     if (!context.mounted) return;
     _exitPlaylistSelectionMode();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.l10n.collectionPlaylistsDeleted(count))),
+    showAppSnackBar(
+      context,
+      content: Text(context.l10n.collectionPlaylistsDeleted(count)),
     );
   }
 

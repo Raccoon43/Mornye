@@ -13,6 +13,18 @@ import 'package:mornye/widgets/app_sliver_header.dart';
 import 'package:mornye/widgets/app_text_field.dart';
 import 'package:mornye/widgets/settings_group.dart';
 
+/// Why a repository was not added: plain words for text that is not an
+/// address the store can open, the reported reason otherwise.
+String repoAddFailureMessage(BuildContext context, String? error) {
+  final lower = error?.toLowerCase() ?? '';
+  if (lower.contains('url is invalid') ||
+      lower.contains('must use https') ||
+      lower.contains('invalid github url')) {
+    return context.l10n.storeRepoUrlInvalid;
+  }
+  return context.friendlyError(error);
+}
+
 /// The store's repositories in order: each row names the repository, its
 /// link, and its extension count or why it did not load, with a remove
 /// button. A last group adds another repository.
@@ -33,74 +45,76 @@ class RepositoriesScreen extends ConsumerWidget {
       return null;
     }
 
-    return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          AppSliverHeader.page(title: l10n.storeRepositoriesTitle),
-          if (urls.isNotEmpty)
+    return MornyeSettingsTheme(
+      child: Scaffold(
+        body: CustomScrollView(
+          slivers: [
+            AppSliverHeader.page(title: l10n.storeRepositoriesTitle),
+            if (urls.isNotEmpty)
+              SliverToBoxAdapter(
+                child: SettingsGroup(
+                  children: [
+                    for (final (index, url) in urls.indexed)
+                      Builder(
+                        builder: (context) {
+                          final source = sourceFor(url);
+                          final name = source?.name ?? url;
+                          return SettingsItem(
+                            key: ValueKey('repository-$url'),
+                            title: name,
+                            subtitle: url,
+                            showDivider: index < urls.length - 1,
+                            footer: source == null
+                                ? null
+                                : Text(
+                                    source.hasError
+                                        ? context.friendlyError(source.error)
+                                        : l10n.storeExtensionsCount(
+                                            source.extensionCount,
+                                          ),
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: source.hasError
+                                              ? colorScheme.error
+                                              : colorScheme.onSurfaceVariant,
+                                        ),
+                                  ),
+                            trailing: AppIconButton(
+                              tooltip: l10n.storeRemoveRepoTooltip,
+                              icon: Icon(
+                                context.isMornye
+                                    ? CupertinoIcons.minus_circle
+                                    : Icons.remove_circle_outline,
+                                color: colorScheme.error,
+                              ),
+                              onPressed: () =>
+                                  _confirmRemove(context, ref, url, name),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
             SliverToBoxAdapter(
               child: SettingsGroup(
                 children: [
-                  for (final (index, url) in urls.indexed)
-                    Builder(
-                      builder: (context) {
-                        final source = sourceFor(url);
-                        final name = source?.name ?? url;
-                        return SettingsItem(
-                          key: ValueKey('repository-$url'),
-                          title: name,
-                          subtitle: url,
-                          showDivider: index < urls.length - 1,
-                          footer: source == null
-                              ? null
-                              : Text(
-                                  source.hasError
-                                      ? context.friendlyError(source.error)
-                                      : l10n.storeExtensionsCount(
-                                          source.extensionCount,
-                                        ),
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: source.hasError
-                                            ? colorScheme.error
-                                            : colorScheme.onSurfaceVariant,
-                                      ),
-                                ),
-                          trailing: AppIconButton(
-                            tooltip: l10n.storeRemoveRepoTooltip,
-                            icon: Icon(
-                              context.isMornye
-                                  ? CupertinoIcons.minus_circle
-                                  : Icons.remove_circle_outline,
-                              color: colorScheme.error,
-                            ),
-                            onPressed: () =>
-                                _confirmRemove(context, ref, url, name),
-                          ),
-                        );
-                      },
-                    ),
+                  SettingsItem(
+                    key: const ValueKey('repository-add'),
+                    icon: Icons.add,
+                    showIconInMornye: true,
+                    iconColor: colorScheme.primary,
+                    title: l10n.storeAddRepoButton,
+                    trailing: const SizedBox.shrink(),
+                    showDivider: false,
+                    onTap: () => showAddRepositoryDialog(context),
+                  ),
                 ],
               ),
             ),
-          SliverToBoxAdapter(
-            child: SettingsGroup(
-              children: [
-                SettingsItem(
-                  key: const ValueKey('repository-add'),
-                  icon: Icons.add,
-                  showIconInMornye: true,
-                  iconColor: colorScheme.primary,
-                  title: l10n.storeAddRepoButton,
-                  trailing: const SizedBox.shrink(),
-                  showDivider: false,
-                  onTap: () => showAddRepositoryDialog(context),
-                ),
-              ],
-            ),
-          ),
-          const NavBarSliverSpacer(),
-        ],
+            const NavBarSliverSpacer(),
+          ],
+        ),
       ),
     );
   }
@@ -153,9 +167,18 @@ class _AddRepositoryDialogState extends ConsumerState<_AddRepositoryDialog> {
     super.dispose();
   }
 
+  // The error was about the address as it was.
+  void _clearError(String _) {
+    if (_error != null) setState(() => _error = null);
+  }
+
   Future<void> _submit() async {
     final url = _controller.text.trim();
-    if (url.isEmpty || ref.read(repoProvider).isAddingRepository) return;
+    if (ref.read(repoProvider).isAddingRepository) return;
+    if (url.isEmpty) {
+      setState(() => _error = context.l10n.storeRepoUrlEmpty);
+      return;
+    }
     setState(() => _error = null);
     final result = await ref.read(repoProvider.notifier).addRegistryUrl(url);
     if (!mounted) return;
@@ -165,7 +188,7 @@ class _AddRepositoryDialogState extends ConsumerState<_AddRepositoryDialog> {
       case RepoAddStatus.duplicate:
         setState(() => _error = context.l10n.storeRepoAlreadyAdded);
       case RepoAddStatus.failed:
-        setState(() => _error = context.friendlyError(result.error));
+        setState(() => _error = repoAddFailureMessage(context, result.error));
     }
   }
 
@@ -190,6 +213,7 @@ class _AddRepositoryDialogState extends ConsumerState<_AddRepositoryDialog> {
               autofocus: true,
               enabled: !adding,
               padding: const EdgeInsets.all(12),
+              onChanged: _clearError,
               onSubmitted: (_) => _submit(),
             ),
             if (_error != null) ...[
@@ -213,6 +237,7 @@ class _AddRepositoryDialogState extends ConsumerState<_AddRepositoryDialog> {
               errorText: _error,
               keyboardType: TextInputType.url,
               autocorrect: false,
+              onChanged: _clearError,
               onSubmitted: (_) => _submit(),
             ),
         ],

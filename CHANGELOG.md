@@ -1,5 +1,157 @@
 # Changelog
 
+Notes for the people who use the app: what was added, what works better and
+what was fixed. A release puts the section named after its version (or
+`Unreleased`) at the top of its notes, in the app's update dialog and in the
+Telegram post, with the full commit list folded under it. Write list items
+only, since the update dialog shows nothing else, and put what matters most
+first: the dialog stops at 2000 characters in versions before 5.4.5 and at
+8096 from 5.4.5 on, and the Telegram post at 2500. GitHub shows it whole.
+
+Versions 4.9.7 to 5.4.0 have their notes on the
+[releases page](https://github.com/mornyeapp/Mornye/releases).
+
+## [5.5.0] - 2026-12-01
+
+### Added
+
+- **Live Radio, Podcasts and Audiobooks**: A new *Radio* tab plays live stations, follows podcasts with new episodes on Home, and plays audiobooks from your folders with chapters and bookmarks. Turn it on in *Settings > Podcasts and audiobooks*.
+- **Flatpak for Linux**: Install Mornye from the release bundle and open it from the application menu.
+- **Dolby Atmos on Windows**: Dolby Digital Plus and AC-4 songs play through Windows' own Dolby decoders. Thanks @xCrypti.
+- **CUE Sheets Play Directly**: An album kept as one file with a `.cue` sheet plays track by track from your Library, without gaps.
+- **Download Missing Songs of Every Album**: The *Incomplete albums* page on Home finds the songs your albums are missing and queues them.
+- **Artist Radio Stations**: Home offers stations built around the artists you play most.
+- **More Under an Album**: *More by* the artist, *Featured on* your playlists and *You might also like*.
+- **Share and More on Albums and Playlists**: A Share button and a More menu with the page's other actions.
+- **Mornye Link Syncs Your Profile and Settings**: Two new switches on the Link page, off until you turn them on.
+- **Lyrics in the Widget and the Notification**: The line being sung can show in the home screen widget and, on Android, in the notification.
+- **The Player Names Your Speaker**: "Playing on" with the name of your Bluetooth headphones, speaker, AirPlay device or TV. Thanks @pedroandresecheverria.
+- **Moving Background**: The cover's colours can drift slowly behind the player. Off by default. Thanks @pedroandresecheverria.
+- **Animated Covers Fill the Screen in Mornye**, with an option to hide the status bar too. Thanks @PrathxmOp.
+- **Edit Your Library in Mornye**: Hide Library sections and drag the rest into your own order.
+- **Skip Songs With the Headset Button**: On Android, press twice for the next song and three times for the previous one. Thanks @Mohitkadu16.
+- **Release Date Sort Keeps Albums Together**, each album whole and in track order. Thanks @re-code-sh.
+- **Show in Finder or File Explorer**: On a computer, a right click on a song or a folder shows where its file is.
+- **Settings as a Sheet in Mornye** on phones and tablets.
+
+### Improved
+
+- **Mornye on a Computer Looks Native**: A graphite window with a slimmer sidebar, buttons and search in the window's top row, Settings as a settings window, glass menus you can drag through, and a reworked player bar with a lossless mark, a favorite star and a volume bar that grows in place.
+- **Library on a Computer in Mornye**: Album pages set a large cover beside the songs, *Songs* is a sortable table where you pick the columns, artist pages list every album with its songs, and *Recently Added* groups your albums by month.
+- **Lyrics and Up Next Beside the Page in Mornye** on a computer, with Clear, drag to reorder and a menu on every song.
+- **Now Playing on a Computer in Mornye** slides up from the bottom, and the cover steps back while music is paused.
+- **Radio on a Computer in Mornye** lines up with Home, with stations and episodes in rows you page through sideways.
+- **Tablets and Foldables**: Pages use the whole tablet screen, and flip and fold phones get a player that fits their cover screen.
+- **Mornye on Phones**: The tab selection moves as glass, menus are smaller, holding a song or the mini player lifts it over its menu, and the big page title starts right under the status bar and scrolls away with the page.
+- **Clear Glass**: The *Clear* end of *Glass clarity* now drops the frost entirely.
+- **Lossless Label in the Mornye Player**: A small *Lossless* or *Hi-Res Lossless* plate under the timeline. Tap it for the details.
+- **Player Cover Has Its Own Size**: A new *Cover size* slider, and the next song's animated cover is ready before it starts.
+- **Artist and Album Sorts Follow the Album**. Thanks @ShormTy.
+- **Artist Pages Offline**: An artist opens from your Library when there is no connection.
+- **Preview Songs You Have Not Downloaded** in your own playlists and the Wishlist.
+- **Suggestions Follow Your Metadata Priority**.
+- **Empty and Greyed Out Pages Say Why**, and progress shows where nothing did before.
+- **Questions Before Losing Something**: Leaving unsaved edits, or deleting a server or a preset, now asks first.
+- **Smoother Mornye**: Sheets no longer stutter, the player follows your finger, and it lands on the mini player with a small bounce.
+- **Top Picks Banners** are soft folds of colour that move slowly.
+- **Tidier Settings, Messages and Search**: Rows line up, counts and dates follow the app language, and a failed search offers *Retry*.
+- **Faster**: Folder scans, the Hi-Res check, Home and the widget take less work.
+- **Clearer Logs**: With *Detailed Logging* on, the log names each automatic pause and play, the media buttons you press and what a DLNA TV did.
+
+### Fixed
+
+- **Crash When Coming Back to the App** on some Android phones.
+- **USB DAC Paused and Played by Itself** with the *Direct USB driver* and *Play when headphones or a car connect* on.
+- **Casting Stopped at a Song the Receiver Refused**: The next song now plays.
+- **DLNA TVs**: Playback no longer gets stuck when a TV never starts a song or pauses itself at its end, a song stopped on the TV shows as paused, a busy or slow TV keeps the session, and stricter TVs accept songs from the phone.
+- **Holding Play/Pause** on headphones or a DAC no longer toggles again and again.
+- **Direct USB Hung on Stop** when a DAC stopped answering.
+- **Bluetooth Play Button Did Not Resume** on some Android phones.
+- **Direct USB Paused by Itself** a second after a song started on some phones.
+- **Lyrics Behind the Song on the New Playback Engine** on Android.
+- **Share Cards With a Broken Corner** on some Android phones.
+- **Long Song List Jumped Back Up** in a Library of more than 300 songs.
+- **Lyrics Saved Into the Wrong Song** after a swipe in the song details.
+- **Tags Lost When Editing Some MP3s** with an ID3v2.4 extended header. Thanks @SelmanBoray.
+- **Download Discography Found No Songs** without a chosen download service, and "Not found on any service" now names the one service that was asked.
+- **Settings Without a Scrollbar on a Computer**.
+- **Linux**: The .deb installs on newer Ubuntu and Debian again, and the AppImage no longer piles up hidden files.
+- **Windows**: The player shows the cover saved inside a file.
+- **Desktop Playlists**: Songs from the Local Library play on a double click.
+- **Logs** stay where you scrolled.
+- **Player on Its Side**: Now Playing fits the screen in landscape.
+- **Choosing a Folder on iPhone and iPad** opens on your folders, where *Open* works.
+- **Find Moved Downloads** relinks downloads from storage that was removed.
+- **Mornye Glitches**: No gray flash when an album opens, no shadow left behind when the player closes, switch thumbs stay visible during a tap, and menus open next to their button at every interface size.
+- **Smaller Fixes** in setup, downloads, Link, network storage, the equalizer, extensions, cache, statistics, screen readers and four translations.
+
+## [5.4.5] - 2026-11-24
+
+### Added
+
+- **Parametric Equalizer**: Switch between Graphic and Parametric modes with up to 20 custom filters (peak, low shelf, and high shelf; 20 Hz to 20 kHz, +/-24 dB, Q 0.1 to 20), exact numeric entry, and import/export of plain-text AutoEQ-style filter lists (`Preamp` and `Filter` lines). Supported on Desktop, iOS, and Android (via the new playback engine DSP).
+- **Personal Home & Dedicated Search Tab**: Home is now always your personal page in both Material and Mornye styles, while Search becomes its own tab/destination opening directly on the extension feed (*Search feed*). On Material Home, the old gray search prompt row was removed so the greeting leads straight into your sections, with a one-time tooltip for existing installs.
+- **Recommended for You**: Added a daily cached *"Recommended for you"* shelf on Home suggesting tracks outside your Library based on your most played, recently added, and loved songs.
+- **Expanded Home Mixes**: Added **Deep Cuts** and **Year Mix**, daily rotating Artist Mixes and extra genres, balanced variety across mix types, and up to 12 mixes on Home. *On repeat* falls back to Library albums when there is no listening history yet.
+- **Home Shows Your Collection & Edit Home**: Home gains a status line under the greeting (songs added since your last visit, downloads in progress), *Finish your collection* (wishlist songs, albums missing songs, recognized songs not in your Library, failed downloads), a Hi-Res shelf while a DAC or exclusive output plays, and a row for a connected Link device. *Edit Home* at the end of the page reorders sections and shows or hides them; *Finish your collection* and *On repeat* start turned off.
+- **Pin to Home & Your Own Shortcuts**: Pin albums, playlists, Loved, artists, genres, and folders to Home with a long press in the Library (up to 12), and remove any Home shortcut, the built-in ones included, so the grid can hold only what you picked.
+- **Quick Play on Home**: A grid of nine songs from your Library sits under *Shortcuts* (under *Continue listening* in the Mornye style), and one tap plays a song with the other eight queued after it. It leads with the songs you play most and fills up with picks from your Library that change each day, and it can be moved or hidden in *Edit Home*.
+- **Recommendations That Learn More**: With *Personalized autoplay* on, *Recommended for you* puts the songs that fit your taste first, Autoplay and mixes place songs you have not played yet through their album, credited artists, and genre, and learning now knows whether you listen on the speaker, wired headphones, Bluetooth, a DAC, a car, or another device. *Settings > Playback* shows how your mixes and recommendations are received once there is enough to measure. Everything stays on your device.
+- **Cast to DLNA and FCast Devices**: Besides Google Cast, the app now finds DLNA / UPnP speakers and TVs and FCast receivers on your Wi-Fi network and plays your queue on them with play, pause, seek, and volume. On Android, *Audio Output* gains *Other TVs and speakers* under *Cast to TV*; on iOS and desktop they appear in the same list as Google Cast devices.
+- **Update Metadata Over Mornye Link**: Songs you saved from a connected computer or phone can take the tag changes made there since. *Update metadata* on the Link page lists the saved songs that differ, shows each differing tag as the value on this phone and the value on the other device with its own switch, and changes nothing until you confirm.
+- **Albums in Mornye Top Picks**: *Top Picks for You* on the Mornye Home now offers albums next to your mixes, each as a tall card whose cover runs on into a soft blur under the title, and the color backgrounds of mix banners now drift gently (they stay still when the system asks for reduced motion and on low-end devices).
+- **Recommendations by Genre & Top Picks Page**: The arrow next to *Recommended for you* on Home opens a page with today's suggestions and a shelf for each of your Library's main genres. On the Mornye Home, the arrow next to *Top Picks for You* opens every pick sorted onto its own shelf: *Made for You*, *From your Library*, *New releases*, and the picks of your Home feed extension.
+- **Full Profile Page**: Tapping your profile in Settings now opens a complete listener profile with *All time* totals and streaks, *Last 30 days* activity, *Last 12 months*, *Music taste* by genre with a color for each, *Listening habits*, *Time of day*, *Decades*, *Sound quality*, *Top artists/albums/tracks*, and collection counts (profile editing moved to *Edit profile*). *Now playing* shows how far the song has played, and *Listener type* describes you with up to five of 22 traits (such as *Night owl*, *Jazz at heart*, *Throwback lover*, or *Quick skipper*); the two leading ones also show under your name and on the Settings profile row.
+- **Share Your Profile**: *Share profile* turns your profile into a story or square image with your photo, your leading listener type in large type, listening time, music taste, top artists and tracks, and sound quality. Choose what shows and the background, then save or share it.
+- **Download Focus Mode (External Player)**: Selecting *External player* hides built-in-player-only UI across Home, Library, Profile, and Settings without deleting your queue, listening history, or preferences, focusing the app on downloading and file management.
+- **Manual Lyrics Translation Editor & Readable Tags**: Add and edit lyrics translations by hand directly from the player. Saved translations and romanizations now write as readable plain-text tags (`[x-translated:...]`, `[x-romanized:...]`, `[x-translated-words:...]`) in `.mlrc` (`[x-mlrc:2]`) and embedded tags while staying backward-compatible with legacy base64 tags.
+- **Customizable Share Lyrics Cards**: Added a *Style* pane with card shapes (**Story** 1080x1920, **Square** 1080x1080, **Wide** 1920x1080), text sizes (**Small / Auto / Large**), alignment options, and a **Save** button to export as PNG without storage permissions.
+- **Share a Song's Name or Link**: *Share* on a song now offers **Share name** and **Share link**. Share link looks the song up on your installed extensions and shares its link on the service you pick.
+- **Lock Screen Lyrics Title Option**: Added *"Keep the song title"* under *Lyrics on lock screen* so the active lyric line replaces the artist field while keeping the song title visible.
+- **Full-Screen Cover Controls**: Added **Whole cover** (keeps full-screen artwork square at full width without side cropping) and **Cover fade** (**Short / Medium / Long**). On Mornye, still full-screen covers now end with a soft blur transitioning into a matching solid edge color.
+- **Direct USB DAC Resampling & Rate Cap**: Automatically resamples tracks whose native sample rate a DAC rejects using a Kaiser windowed sinc polyphase filter (130 dB stopband, triangular dither for 16-bit output), reads UAC2 clock ranges, remembers working rates per DAC, and adds a **Highest sample rate** setting in Direct USB. A **Dither type** choice (**TPDF** or **TPDF HP**) picks the dither added to converted songs on a 16-bit output; TPDF HP moves the added noise to high frequencies where it is harder to hear.
+- **AutoMix Beat Matching**: Added a *Beat matching* setting (**Standard**, **More often**, **Most often**) controlling how often AutoMix aligns beats between tracks, synced across devices via Link.
+- **Simple Audio Quality Label**: Added a **Simple** audio quality badge mode (*Hi-Res*, *Lossless*, *Dolby*, or format name) for the Library and full player.
+- **Multi-Track Authenticity Chart**: Batch Hi-Res / authenticity checks now overlay average spectra on one shared chart with color-blind-safe per-track colors.
+- **Drag-to-Select Songs**: After a long press selects a song, slide your finger up or down to select or deselect multiple songs with automatic edge scrolling.
+- **CSV Import with Track Links**: Supports `URL`, `Link`, `Track URL`, and `Track Link` columns (including album and playlist links) via matching extensions, with ISRC and stricter title/artist fallbacks.
+- **Library, Queue & Desktop Actions**: Apply one cover image to all selected songs in *Set common values*; added *Re-download* and *Copy title* on track details; added copy/open-album actions for downloads and desktop library items, delete on the desktop album selection bar, desktop scroll arrows for Home shelves and Equalizer band faders, and extension names on verification prompts. *Up Next* gains a button that saves the whole queue, in its order, to a new or existing playlist.
+- **Animation Speed Setting**: Added *Settings > Appearance > Animation speed* (0.5x to 2x) governing page transitions, player motion, sheets, snackbars, banners, and UI animations.
+- **Turn Quiet Songs Up**: *Volume normalization* used to only turn loud songs down, so songs mastered quietly stayed quiet and the app sounded softer than other players. The new *Turn quiet songs up* switch under it raises those songs too, by up to 12 dB. On phones and Macs a limiter holds back their loudest moments; on Windows and Linux they may clip.
+
+### Improved
+
+- **Material 3 Motion & Scrolling**: Material pages now push solidly with distance-driven fade, pop as a receding card, follow the Android **predictive back gesture** live, and cache scaled transition frames as pictures to eliminate glyph-atlas jank. The Material full-screen player expands and collapses as one solid expressive spring surface, and Android Material lists use native Android fling physics while keeping bounce at both ends. A song's cover now flies back to its row on a back swipe, just as it does on a back press.
+- **Mornye / Apple HIG Liquid Glass Alignment**: Removed Liquid Glass from content surfaces (reserving it for navigation and controls), adopted Cupertino buttons, menus, activity indicators, grouped settings lists, and expanded Cupertino icons, unified Liquid Glass springs, and removed staggered row delays on Mornye lists. Mornye's glass now follows the iOS 27 look on the tab bar, mini player, and controls at the default *Glass clarity*, and switch and slider thumbs turn to glass while you hold them.
+- **Material 3 Expressive Consistency**: Connected option rows across song lists, search results, artists, albums, playlists, menus, loading skeletons, track details, and all bottom sheets; solid container colors without extra outlines; auto-widened menus and content-sized sheets; start-aligned plain lyrics and cleaner instant-apply search sorting; the desktop player bar gains shuffle and repeat beside the playback buttons, and its other buttons join one connected group in which Lyrics and Up Next fill while their panel is open.
+- **Roomier Page Headers**: On phones, album, playlist, and folder pages show at most two buttons at the top and keep the other actions, such as saving songs to this phone or keeping them offline, in one menu, so the buttons no longer sit against each other.
+- **Play From Search**: Tapping a song in Search that you already have now plays it, instead of only saying it is already in your Library.
+- **Shorter Settings With an External Player**: With *External player* chosen, Settings leads with what shapes a download, hides the categories that only serve the built-in player, and offers the player choice as one row. Link stays listed once it is set up.
+- **Accessibility & RTL**: Enforced an 11 pt minimum text floor, full touch targets, and proper RTL mirroring for navigation, sliders, and Rewind taps. Theme changes switch at once when the system asks for reduced motion. Album and artist headers show the still cover instead of the motion cover when the system asks for reduced motion.
+- **Smaller Packages Across Platforms**: Icon tree-shaking, stripped unused font axes, compact binary pinyin data, trimmed concert timezone data, deduplicated LGPL license text, desktop code compiled out of mobile builds, Android resource/asset shrinking, dropped FFmpegKit plugin on macOS/Linux desktop, and size-optimized Rust builds (keeping FLAC decoding and the extension JS engine at full speed, without UniFFI on desktop, and with trimmed SQLite).
+- **Faster Start**: The app opens sooner. It reads your settings once, checks storage after the first screen, and on phones starts Mornye Link only once you use it. The home screen widget no longer holds up the app when the launcher refreshes it.
+- **Smoother Player**: Opening, closing and changing songs take less work in the full player, the mini player, the lock screen controls and the widget, and a song's colours now change together with its cover. Menus over the player, motion covers, lyrics with word timing and the equalizer curve take less work too.
+- **Lighter Home & Pages**: Home no longer reloads after every download or for sections you hid. Album, playlist and folder pages keep their header steady as you scroll, Mornye *Top Picks* banners rest while out of sight, and Library covers fade in at your *Animation speed*.
+- **Faster Library & Search**: Scans read most covers together with the tags. In a large Library, searching albums, artists and lyrics, sorting by size and cleaning up History are faster, and History no longer locks up when several things save at once.
+- **Smoother Desktop**: Resizing the window, sliding the sidebar or the Lyrics and Up Next panels, and moving the pointer over track lists no longer redraw the whole window, and covers decode once at the size they show. Dropping many files no longer stalls the window, and resizing the borderless Mac window by its edges is smoother.
+- **Downloads, NAS & Mornye Link**: Long download queues start without a pause and keep less in memory. NAS folder scans update their counter four times a second, Subsonic servers scan faster, and Mornye Link shares a large Library sooner. Songs that Direct USB resamples start sooner, and extension icons show at once.
+- **Dependencies & Toolchains**: Updated Flutter to 3.50.1, FFmpegKit to 3.0.0 (FFmpeg 8.1.3), Android Gradle Plugin to 9.5.2, Gradle to 9.9.2, AndroidX Lifecycle to 2.11.1, and Rust and Dart dependencies.
+
+### Fixed
+
+- **Closing the Material Player**: Closing the full player with the back gesture now flies the cover into the mini player, as the close button and the back button do, instead of sliding it down with the page. The player also closes as quickly as it opens, the cover no longer jumps in size when you let go of a drag, and closing the player again while it is still opening takes the cover straight back.
+- **Previous Song When Closing the Player**: After you skip songs in the full player, closing it no longer shows the previous song's cover and title in the mini player for a moment before they fade to the new song.
+- **Music After a Call on Android**: Music paused by a call now plays on once the call ends, also after calls in other apps that never hand the sound back, and it waits until the call has fully ended. If the song does not move when it starts again, it reloads at the same spot, so a skip is no longer needed to get it playing.
+- **Playback, Previews & Cast**: Re-fetches expired preview URLs and falls back across extensions; respects *Metadata Priority* when opening artists or albums; eliminated cover flicker/blink when opening track details or collections; falls back to embedded artwork when web covers fail; preserves the last session when the system stops playback; fixes continuing through an album or playlist from a local tap; keeps Android awake and advances cleanly to the next track on Cast; fixes black screen from lingering touches after closing the player; keeps Mornye player corners rounded while moving; lines up the song title and buttons with the small cover above the Mornye lyrics and Up Next; shows a single cover while the Mornye player closes onto the mini player, also when the page is scrolled meanwhile; and aligns album descriptions under the sheet's rounded top edge. On iPhone, iPad and Mac, moving an equalizer control no longer lets a moment of sound through without the equalizer, which could be heard as a small tick.
+- **Search Opening on Recent Searches**: If you had turned the feed off to see your own Home, Search now opens on the feed again instead of only your recent searches. You can still turn it off under *Search feed*.
+- **Home With an External Player**: A tap on a *Recently added* song on Home now opens it in your chosen player instead of the built-in one.
+- **Direct USB DAC**: Keeps playing when another app plays a sound, pausing only for a call; releases idle DACs so other apps retain audio, restores initial DAC volume on exit, downloads network tracks fully before USB playback, and handles smaller USB endpoints reliably.
+- **Lyrics & Translations**: Lyric lines follow the sung language direction while translations follow their own setting; aligned translation editor rows and icon; fixed Android pinyin data loading.
+- **Network & Link**: Automatically rebinds the local playback proxy after iOS closes its listener, and keeps manually typed computer addresses in Link instead of overwriting them with discovery results.
+- **Downloads & Platforms**: Keeps failed downloads in the queue across restarts; keeps download and Library scan progress updating on Android after the system closes the app's window while music keeps playing; allows absolute Windows download directories in the extension sandbox; fixes the Android player widget prior to Android 12; fixes dragged row offset under UI scaling; releases desktop audio devices cleanly on exit and keeps outputs open across gapless track changes; fixes desktop crashes when moving windows across displays; disables Impeller automatically on Linux with NVIDIA drivers and aligns the Linux system unwinder; the Play button on desktop album and playlist pages is as tall as the buttons beside it again. In the Material style on iPhone and iPad, pulling a list down to refresh no longer opens a gap under its pinned title.
+
+---
+
 ## [4.9.6] - 2026-09-07
 
 ### Added

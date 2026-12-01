@@ -13,13 +13,18 @@ import 'package:mornye/services/link/client/link_client_controller.dart';
 import 'package:mornye/services/link/client/link_client_pairing.dart';
 import 'package:mornye/services/link/client/link_client_store.dart';
 import 'package:mornye/services/link/desktop/link_desktop_backend.dart';
+import 'package:mornye/services/link/features/link_metadata_update.dart';
+import 'package:mornye/services/link/features/link_phone_features.dart';
 import 'package:mornye/services/link/features/link_phone_options.dart';
 import 'package:mornye/services/link/link_client_api.dart';
 import 'package:mornye/services/link/link_transfers.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/widgets/app_alert_dialog.dart';
+import 'package:mornye/widgets/link/link_metadata_update_page.dart';
+import 'package:mornye/widgets/link/link_row_action.dart';
 import 'package:mornye/widgets/link/link_transfer_tile.dart';
 import 'package:mornye/widgets/link/link_transfers_view.dart';
+import 'package:mornye/widgets/mornye_chrome.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/link_client_fakes.dart';
@@ -309,6 +314,12 @@ void main() {
           expect(harness.sessions, [session]);
           expect(session.server.address, 'https://192.168.18.5:47710');
           expect(session.server.connectionId, record.connectionId);
+          // Typed, so the computer seen elsewhere does not take it back.
+          expect(record.typedAddress, isFalse);
+          expect(session.server.typedAddress, isTrue);
+          harness.browser.resolve('a', '10.0.0.2');
+          await _settle(tester);
+          expect(session.server.address, 'https://192.168.18.5:47710');
           await tester.pumpWidget(const SizedBox());
           await tester.pump();
         },
@@ -341,8 +352,17 @@ void main() {
           expect(harness.pairing.pins, ['123456']);
           expect(find.byType(LinkPinDialog), findsNothing);
           expect(find.text(_l10n.linkPaired('Desktop b')), findsOneWidget);
+          // The message wears the style's own chrome, as on the other pages.
+          expect(
+            find.ancestor(
+              of: find.text(_l10n.linkPaired('Desktop b')),
+              matching: find.byType(MornyeGlassPanel),
+            ),
+            mornye ? findsOneWidget : findsNothing,
+          );
           expect(find.text(_l10n.linkPairedSection), findsOneWidget);
           expect(harness.sessions.single.server.serverId, 'b');
+          expect(harness.sessions.single.server.typedAddress, isFalse);
 
           // What this phone does with the computer shows once paired.
           expect(find.text(_l10n.linkPhoneSection), findsOneWidget);
@@ -359,9 +379,16 @@ void main() {
           );
           expect(harness.bridge.librarySources.values, everyElement(isFalse));
           expect(harness.sessions.single.disposed, isFalse);
+          // The greyed switch below says why.
+          expect(
+            find.text(_l10n.linkHideDisconnectedNeedsSongs),
+            findsOneWidget,
+          );
           await tester.tap(computerSongs);
           await _settle(tester);
           expect(harness.bridge.librarySources.values, everyElement(isTrue));
+          expect(find.text(_l10n.linkHideDisconnectedNeedsSongs), findsNothing);
+          expect(find.text(_l10n.linkHideDisconnectedSubtitle), findsOneWidget);
 
           final follow = find.text(_l10n.linkFollowDesktopTitle);
           await tester.ensureVisible(follow);
@@ -558,6 +585,60 @@ void main() {
       await tester.pump();
     });
 
+    for (final mornye in [false, true]) {
+      testWidgets(
+        '${mornye ? 'Mornye' : 'Material'}: a tap beside Add by address keeps it',
+        (tester) async {
+          await pumpPage(tester, mornye: mornye);
+          final add = find.text(_l10n.linkAddManually);
+          await tester.scrollUntilVisible(add, 300);
+          await tester.ensureVisible(add);
+          await tester.pump();
+          await tester.tap(add);
+          await _settle(tester);
+          await tester.enterText(
+            find.byKey(LinkManualAddDialog.hostKey),
+            '10.0.0.7',
+          );
+          await tester.tapAt(const Offset(4, 4));
+          await _settle(tester);
+          expect(find.byType(LinkManualAddDialog), findsOneWidget);
+          expect(find.text('10.0.0.7'), findsOneWidget);
+          await tester.tap(find.text(_l10n.dialogCancel));
+          await _settle(tester);
+          expect(find.byType(LinkManualAddDialog), findsNothing);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump();
+        },
+      );
+    }
+
+    testWidgets('says when a paired computer was forgotten', (tester) async {
+      await pumpPage(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(LinkSettingsPage)),
+      );
+      final record = await container
+          .read(linkClientControllerProvider.notifier)
+          .pair(linkTestTarget('a'), '123456');
+      await _settle(tester);
+      final name = record.name;
+
+      await tester.tap(find.byType(LinkRowAction));
+      await _settle(tester);
+      expect(find.text(_l10n.linkForgetTitle(name)), findsOneWidget);
+      await tester.tap(find.text(_l10n.linkForget).last);
+      await _settle(tester);
+      // Forgetting ends the session, which finishes outside the fake clock.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await _settle(tester);
+      expect(container.read(linkClientControllerProvider).servers, isEmpty);
+      expect(find.text(_l10n.linkForgotten(name)), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
+
     testWidgets('has no Transfers row before a computer is paired', (
       tester,
     ) async {
@@ -663,6 +744,80 @@ void main() {
           expect(find.byType(LinkTransfersPage), findsOneWidget);
           expect(find.text('Song 0 to Studio'), findsNWidgets(2));
 
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump();
+        },
+      );
+
+      testWidgets(
+        '${mornye ? 'Mornye' : 'Material'}: Update metadata shows while the host is connected',
+        (tester) async {
+          const server = LinkServerRecord(
+            serverId: 'a',
+            name: 'Desktop a',
+            connectionId: 'connection-a',
+            address: 'https://10.0.0.2:47710',
+            fingerprint: 'ab',
+          );
+          tester.view.physicalSize = const Size(800, 2400);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final harness = LinkClientHarness();
+          final updater = LinkMetadataUpdater(
+            name: 'Desktop a',
+            collector: LinkMetadataCollector(
+              server: server,
+              copies: () async => const [],
+              computerSongs: () => const Stream.empty(),
+            ),
+            applier: LinkMetadataApplier(
+              artistTagMode: () => 'joined',
+              record: (_) async {},
+            ),
+          );
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                ...harness.overrides,
+                linkMetadataUpdaterProvider.overrideWithValue(updater),
+              ],
+              child: _app(const LinkSettingsPage(), mornye: mornye),
+            ),
+          );
+          await _settle(tester);
+          await ProviderScope.containerOf(
+                tester.element(find.byType(LinkSettingsPage)),
+              )
+              .read(linkClientControllerProvider.notifier)
+              .pair(linkTestTarget('a'), '123456');
+          await _settle(tester);
+          final row = find.byKey(const ValueKey('link-metadata-update-row'));
+          expect(find.text('Desktop a'), findsOneWidget);
+          expect(row, findsNothing);
+
+          harness.sessions.single.emit(LinkConnectionState.connected);
+          await _settle(tester);
+          expect(row, findsOneWidget);
+          expect(
+            find.descendant(
+              of: row,
+              matching: find.text(
+                _l10n.linkMetadataUpdateSubtitle('Desktop a'),
+              ),
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(row);
+          await _settle(tester);
+          expect(find.byType(LinkMetadataUpdatePage), findsOneWidget);
+          expect(find.text(_l10n.linkMetadataUpdateNoneTitle), findsOneWidget);
+          // The page under it has a back button too.
+          tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+          await _settle(tester);
+
+          harness.sessions.single.emit(LinkConnectionState.disconnected);
+          await _settle(tester);
+          expect(row, findsNothing);
           await tester.pumpWidget(const SizedBox());
           await tester.pump();
         },

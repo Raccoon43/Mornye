@@ -21,12 +21,25 @@ import 'package:mornye/l10n/l10n.dart';
 /// above the bar. A raw entry in the root [Overlay] stays above routes pushed
 /// later, which made download pickers appear behind the selection toolbar.
 class SelectionOverlayHost extends StatefulWidget {
-  const SelectionOverlayHost({super.key, required this.child});
+  const SelectionOverlayHost({
+    super.key,
+    required this.child,
+    this.bottomBarKey,
+  });
 
   final Widget child;
 
+  /// The shell's bottom bar, which messages float above and a selection bar
+  /// covers.
+  final GlobalKey? bottomBarKey;
+
   static _SelectionOverlayHostState? _maybeOf(BuildContext context) =>
       context.findAncestorStateOfType<_SelectionOverlayHostState>();
+
+  /// How much higher a message must float to stay clear of a visible
+  /// selection bar. Zero without one, and where no bottom bar is known.
+  static double messageLiftOf(BuildContext context) =>
+      _maybeOf(context)?._messageLift() ?? 0;
 
   @override
   State<SelectionOverlayHost> createState() => _SelectionOverlayHostState();
@@ -35,6 +48,17 @@ class SelectionOverlayHost extends StatefulWidget {
 class _SelectionOverlayHostState extends State<SelectionOverlayHost> {
   SelectionOverlayController? _owner;
   WidgetBuilder? _builder;
+  final _barKey = GlobalKey();
+
+  double _messageLift() {
+    // The owner is cleared at once; the bar's box lives one frame longer.
+    if (_owner == null || _builder == null) return 0;
+    final bar = _barKey.currentContext?.findRenderObject();
+    final below = widget.bottomBarKey?.currentContext?.findRenderObject();
+    if (bar is! RenderBox || !bar.hasSize) return 0;
+    if (below is! RenderBox || !below.hasSize) return 0;
+    return math.max(0, bar.size.height - below.size.height);
+  }
 
   bool owns(SelectionOverlayController owner) =>
       _owner == owner && _builder != null;
@@ -89,11 +113,14 @@ class _SelectionOverlayHostState extends State<SelectionOverlayHost> {
             right: 0,
             bottom: 0,
             child: KeyedSubtree(
-              key: ObjectKey(owner),
-              child: AnimatedSelectionBottomBar(
-                child: Material(
-                  color: Colors.transparent,
-                  child: Builder(builder: builder),
+              key: _barKey,
+              child: KeyedSubtree(
+                key: ObjectKey(owner),
+                child: AnimatedSelectionBottomBar(
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Builder(builder: builder),
+                  ),
                 ),
               ),
             ),
@@ -240,10 +267,13 @@ class _AnimatedSelectionBottomBarState extends State<AnimatedSelectionBottomBar>
 
   @override
   Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _fadeAnimation,
-      child: SlideTransition(position: _slideAnimation, child: widget.child),
+    final slide = SlideTransition(
+      position: _slideAnimation,
+      child: widget.child,
     );
+    // An opacity layer isolates Mornye's glass BackdropFilter during entrance.
+    if (context.isMornye) return slide;
+    return FadeTransition(opacity: _fadeAnimation, child: slide);
   }
 }
 
@@ -373,7 +403,25 @@ class SelectionBottomBar extends StatelessWidget {
     const floatingMargin = 12.0;
     Widget surface(Widget content) {
       if (context.isMornye) {
-        return MornyeGlassPanel.overlay(child: content);
+        final glass = MornyeGlassPanel.overlay(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeBottom: !isDesktopPlatform,
+            child: content,
+          ),
+        );
+        if (isDesktopPlatform) return glass;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            floatingMargin,
+            0,
+            floatingMargin,
+            // Level with the tab bar underneath, which sits this far up:
+            // higher, and its lower edge showed below the panel.
+            math.max(MediaQuery.viewPaddingOf(context).bottom, 8),
+          ),
+          child: glass,
+        );
       }
       final toolbar = Material(
         color: colorScheme.surfaceContainerHigh,
@@ -431,7 +479,7 @@ class SelectionBottomBar extends StatelessWidget {
         onClose: onClose,
         header: header,
         bottomPadding: bottomPadding,
-        floatingMargin: context.isMornye ? 0 : floatingMargin,
+        floatingMargin: floatingMargin,
         surfaceBuilder: surface,
         children: children,
       );
@@ -626,20 +674,37 @@ class _SelectionPanelDragState extends State<_SelectionPanelDrag>
   }
 
   /// Moves the panel back to its place on the slow spring, from the drag's
-  /// [velocity] when one hands over, or off the screen when closing: a
-  /// short eased exit, faster than any drag that ends it.
+  /// [velocity] when one hands over, or off the screen when closing: Apple's
+  /// fast spring in Mornye (preserving velocity), or M3's standard accelerate
+  /// exit in Material.
   Future<void> _animateToRest(double target, {double? velocity}) async {
     try {
-      if (_closing) {
-        await _offset
-            .animateTo(
-              target,
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-            )
-            .orCancel;
-      } else if (MediaQuery.disableAnimationsOf(context)) {
+      if (MediaQuery.disableAnimationsOf(context)) {
         _offset.value = target;
+      } else if (_closing) {
+        if (context.isMornye) {
+          await _offset
+              .animateWith(
+                SpringSimulation(
+                  MornyeMotion.fastSpring,
+                  _offset.value,
+                  target,
+                  velocity ?? _offset.velocity,
+                  snapToEnd: true,
+                ),
+              )
+              .orCancel;
+        } else {
+          await _offset
+              .animateTo(
+                target,
+                duration: MotionPace.duration(
+                  const Duration(milliseconds: 180),
+                ),
+                curve: Easing.standardAccelerate,
+              )
+              .orCancel;
+        }
       } else {
         await _offset
             .animateWith(
@@ -684,10 +749,14 @@ class _SelectionPanelDragState extends State<_SelectionPanelDrag>
               16,
               16,
               16,
-              math.max(
-                0,
-                (widget.bottomPadding > 0 ? 8 : 16) - widget.floatingMargin,
-              ),
+              // The glass panel shows its edge: the same gap as the sides.
+              context.isMornye
+                  ? 16
+                  : math.max(
+                      0,
+                      (widget.bottomPadding > 0 ? 8 : 16) -
+                          widget.floatingMargin,
+                    ),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,

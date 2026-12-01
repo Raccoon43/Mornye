@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mornye/l10n/l10n.dart';
+import 'package:mornye/models/album_track_time.dart';
 import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/playback_provider.dart';
+import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/screens/local_album_screen.dart';
 import 'package:mornye/services/library_database.dart';
 import 'package:mornye/theme/app_theme.dart';
@@ -16,6 +18,7 @@ import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/widgets/album_detail_header.dart';
 import 'package:mornye/widgets/album_track_tile.dart';
 import 'package:mornye/widgets/song_row_tap.dart';
+import 'package:mornye/widgets/track_card.dart';
 
 import 'support/app_icon_finder.dart';
 import 'support/tooltip_finder.dart';
@@ -117,6 +120,8 @@ Future<void> _pauseAndResume(
         albumName: 'Album',
         filePath: 'content://library/song-$number.flac',
         trackNumber: number,
+        duration: number == 1 ? 226 : null,
+        format: 'flac',
         scannedAt: DateTime(2026),
       ),
   ];
@@ -153,10 +158,37 @@ Future<void> _pauseAndResume(
   Finder row(int number) => find.byWidgetPredicate(
     (widget) => widget is AlbumTrackTile && widget.trackName == 'Song $number',
   );
+  Finder rowText(int number, String value) =>
+      find.descendant(of: row(number), matching: find.text(value));
+  expect(rowText(1, 'Artist'), findsOneWidget);
+  expect(rowText(1, '3:46'), findsOneWidget);
+  final settings = container.read(settingsProvider.notifier);
+  settings.setAlbumTrackTime(AlbumTrackTime.padded);
+  settings.setShowAlbumTrackFormat(true);
+  await tester.pump();
+  expect(rowText(1, 'Artist • FLAC'), findsOneWidget);
+  expect(rowText(1, '03:46'), findsOneWidget);
+  expect(rowText(2, '00:00'), findsNothing);
   Finder rowButton(int number) => tapPlays
       ? find.text('Song $number')
       : find.descendant(of: row(number), matching: find.byType(IconButton));
   final rowGlyph = tapPlays ? findsNothing : findsOneWidget;
+  // Material joins the album's rows as the Library does; Mornye rows stay
+  // flat.
+  TrackCard card(int number) => tester.widget(
+    find.descendant(of: row(number), matching: find.byType(TrackCard)),
+  );
+  TrackCardSegment segment(int number) => tester.widget(
+    find.ancestor(of: row(number), matching: find.byType(TrackCardSegment)),
+  );
+  for (final number in [1, 2]) {
+    expect(
+      card(number).style,
+      mornye ? TrackCardStyle.flat : TrackCardStyle.filled,
+    );
+  }
+  expect((segment(1).first, segment(1).last), (true, false));
+  expect((segment(2).first, segment(2).last), (false, true));
   expect(
     findByTooltip('Show details'),
     tapPlays ? findsNWidgets(2) : findsNothing,

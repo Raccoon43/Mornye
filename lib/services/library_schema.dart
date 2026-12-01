@@ -13,7 +13,7 @@ final _log = AppLogger('LibraryDatabase');
 
 /// Schema lifecycle is independent of collection reads and scan transactions.
 abstract final class LibrarySchema {
-  static const version = 22;
+  static const version = 24;
   static const visibleView = 'library_visible';
   static const searchFtsTable = 'library_search_fts';
   static const lookupSummaryTable = 'library_lookup_summary';
@@ -213,6 +213,24 @@ abstract final class LibrarySchema {
       await sqlite.backfillPathKeys(db, 'library', 'library_path_keys');
       await _createVisibleView(db);
     }
+    if (oldVersion < 23) {
+      await sqlite.backfillLibraryArtistKeys(db, history: false);
+    }
+    if (oldVersion < 24) {
+      // Recheck MP4 tracks once, including SAF rows with opaque document IDs.
+      // The scan decides whether to keep each row from the file's tracks.
+      await db.rawUpdate(
+        'UPDATE library SET audio_metadata_scan_version = MIN(audio_metadata_scan_version, ?), '
+        'network_file_version = NULL '
+        "WHERE LOWER(format) IN ('mp4', 'm4a', 'aac', 'alac', 'ac3', 'eac3', 'ac4') "
+        "OR LOWER(file_path) LIKE '%.mp4' OR LOWER(file_path) LIKE '%.m4a' "
+        "OR LOWER(file_path) LIKE '%.aac' "
+        "OR (file_path LIKE 'content://%' AND LOWER(format) IN ('flac', 'opus') "
+        "AND LOWER(file_path) NOT LIKE '%.flac' AND LOWER(file_path) NOT LIKE '%.ogg' "
+        "AND LOWER(file_path) NOT LIKE '%.opus')",
+        [libraryLyricsMetadataScanVersion],
+      );
+    }
   }
 
   static Future<bool> createSearchFts(DatabaseExecutor db) =>
@@ -277,32 +295,43 @@ abstract final class LibrarySchema {
     // Keep alias records addressable by old playlist IDs. Only suppress a
     // Windows physical-file alias while another available record represents
     // it. The dedicated keys keep converted formats and CUE tracks distinct.
+    // The uncorrelated NOT EXISTS guards let SQLite short-circuit both checks
+    // once per query on non-Windows libraries and libraries without split CUEs.
     await db.execute('DROP VIEW IF EXISTS $visibleView');
     await db.execute('''
       CREATE VIEW $visibleView AS
       SELECT l.* FROM library l
       JOIN library_sources s ON s.id = l.source_id
       WHERE s.enabled = 1 AND s.available = 1
-        AND NOT EXISTS (
-          SELECT 1 FROM library_path_keys own
-          JOIN library_path_keys other ON other.path_key = own.path_key
-          JOIN library duplicate ON duplicate.id = other.item_id
-          JOIN library_sources ds ON ds.id = duplicate.source_id
-          WHERE own.item_id = l.id
-            AND own.path_key GLOB 'windows-file:*'
-            AND duplicate.id < l.id
-            AND ds.enabled = 1 AND ds.available = 1
+        AND (
+          NOT EXISTS (
+            SELECT 1 FROM library_path_keys
+            WHERE path_key GLOB 'windows-file:*'
+          )
+          OR NOT EXISTS (
+            SELECT 1 FROM library_path_keys own
+            CROSS JOIN library_path_keys other ON other.path_key = own.path_key
+            CROSS JOIN library duplicate ON duplicate.id = other.item_id
+            CROSS JOIN library_sources ds ON ds.id = duplicate.source_id
+            WHERE own.item_id = l.id
+              AND own.path_key GLOB 'windows-file:*'
+              AND duplicate.id < l.id
+              AND ds.enabled = 1 AND ds.available = 1
+          )
         )
-        AND l.file_path NOT IN (
-          SELECT c.file_path FROM library_cue_split_sources c
-          JOIN (
-            SELECT o.cue_path FROM library_cue_split_outputs o
-            LEFT JOIN library t ON t.file_path = o.file_path
-            LEFT JOIN library_sources ts ON ts.id = t.source_id
-              AND ts.enabled = 1 AND ts.available = 1
-            GROUP BY o.cue_path
-            HAVING COUNT(*) = COUNT(ts.id)
-          ) complete ON complete.cue_path = c.cue_path
+        AND (
+          NOT EXISTS (SELECT 1 FROM library_cue_split_sources)
+          OR l.file_path NOT IN (
+            SELECT c.file_path FROM library_cue_split_sources c
+            JOIN (
+              SELECT o.cue_path FROM library_cue_split_outputs o
+              LEFT JOIN library t ON t.file_path = o.file_path
+              LEFT JOIN library_sources ts ON ts.id = t.source_id
+                AND ts.enabled = 1 AND ts.available = 1
+              GROUP BY o.cue_path
+              HAVING COUNT(*) = COUNT(ts.id)
+            ) complete ON complete.cue_path = c.cue_path
+          )
         )
     ''');
   }
@@ -468,6 +497,14 @@ abstract final class LibrarySchema {
   static const _containerPathsPage = 256;
 
   static Future<void> onOpen(Database db) async {
+    final views = await db.rawQuery(
+      "SELECT sql FROM sqlite_master WHERE type = 'view' AND name = ?",
+      [visibleView],
+    );
+    final viewSql = views.isEmpty ? null : views.first['sql'] as String?;
+    if (viewSql == null || !viewSql.contains('CROSS JOIN library_path_keys')) {
+      await _createVisibleView(db);
+    }
     await migrateIosContainerPaths(db);
     if (Platform.isWindows) {
       await sqlite.repairWindowsPathKeysOnOpen(

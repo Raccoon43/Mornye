@@ -13,6 +13,8 @@ import 'package:mornye/services/remote_playback.dart';
 import 'package:mornye/theme/app_theme.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/widgets/mini_player.dart';
+import 'package:mornye/widgets/mornye_context_menu.dart';
+import 'package:mornye/widgets/mornye_glass_press.dart';
 import 'package:mornye/widgets/player_artwork.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -402,6 +404,93 @@ void main() {
       });
     }
 
+    testWidgets('${configuration.name}: the cover hides while a closing '
+        'player lands its own', (tester) async {
+      addTearDown(() => NowPlayingRoute.coverLanding.value = false);
+      await pumpPlayer(tester);
+      double coverOpacity() => tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: find.byType(PlayerArtwork),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity;
+      expect(coverOpacity(), 1);
+      NowPlayingRoute.coverLanding.value = true;
+      await tester.pump();
+      expect(coverOpacity(), 0);
+      NowPlayingRoute.coverLanding.value = false;
+      await tester.pump();
+      expect(coverOpacity(), 1);
+    });
+
+    testWidgets('${configuration.name}: a player that lands past the bar '
+        '${configuration.mornye ? 'lowers it' : 'leaves it in place'}', (
+      tester,
+    ) async {
+      addTearDown(() => NowPlayingRoute.landingDip.value = 0);
+      await pumpPlayer(tester);
+      double top() => tester.getTopLeft(find.text('Song')).dy;
+      final rest = top();
+      NowPlayingRoute.landingDip.value = 7;
+      await tester.pump();
+      expect(top() - rest, configuration.mornye ? 7 : 0);
+      NowPlayingRoute.landingDip.value = 0;
+      await tester.pump();
+      expect(top(), rest);
+    });
+
+    testWidgets(
+      '${configuration.name}: a hold '
+      '${configuration.mornye ? 'shows the song over its menu' : 'opens no menu'}',
+      (tester) async {
+        final observer = _PushObserver();
+        await pumpPlayer(tester, observer: observer);
+        final pushedBefore = observer.pushed.length;
+        await tester.longPress(find.text('Song'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        if (!configuration.mornye) {
+          expect(find.byType(MornyeMenuPreview), findsNothing);
+          return;
+        }
+        expect(observer.pushed.length, pushedBefore + 1);
+        expect(observer.pushed.last, isNot(isA<NowPlayingRoute>()));
+        // The card on screen; an unseen copy only sizes the pair.
+        final preview = find.byType(MornyeMenuPreview).hitTestable();
+        expect(preview, findsOneWidget);
+        // The bar is up as that card, so it is not drawn under it.
+        double barOpacity() => tester
+            .widget<Opacity>(
+              find
+                  .ancestor(
+                    of: find.byType(MornyeGlassPress),
+                    matching: find.byType(Opacity),
+                  )
+                  .first,
+            )
+            .opacity;
+        expect(barOpacity(), 0);
+        expect(
+          find.descendant(of: preview, matching: find.text('Song')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: preview, matching: find.text('Artist')),
+          findsOneWidget,
+        );
+        // A tap on the preview opens the full player.
+        await tester.tap(preview);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(observer.pushed.last, isA<NowPlayingRoute>());
+        expect(barOpacity(), 1);
+      },
+    );
+
     testWidgets('${configuration.name}: a new song fades the lines through', (
       tester,
     ) async {
@@ -517,6 +606,107 @@ void main() {
         await tester.pumpAndSettle();
         expect(controller.calls, ['play', 'next']);
       }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      '${configuration.name}: an upward drag follows the finger live, '
+      'springs back on short release, and hands off seamlessly on commit',
+      (tester) async {
+        const previewKey = ValueKey('mini-player-drag-preview');
+        final observer = _PushObserver();
+        await pumpPlayer(tester, observer: observer);
+
+        // Short upward drag previews live and springs back without pushing.
+        final shortDrag = await tester.startGesture(
+          tester.getCenter(find.text('Song')),
+        );
+        await shortDrag.moveBy(const Offset(0, -25));
+        await tester.pump();
+        expect(find.byKey(previewKey), findsOneWidget);
+        expect(NowPlayingRoute.moving.value, isTrue);
+        final rectAt25 = tester.getRect(find.byKey(previewKey));
+
+        await shortDrag.moveBy(const Offset(0, -15));
+        await tester.pump();
+        final rectAt40 = tester.getRect(find.byKey(previewKey));
+        expect(rectAt40.top, lessThan(rectAt25.top));
+
+        await shortDrag.up();
+        await tester.pumpAndSettle();
+        expect(find.byKey(previewKey), findsNothing);
+        expect(observer.pushed.whereType<NowPlayingRoute>(), isEmpty);
+        expect(NowPlayingRoute.moving.value, isFalse);
+
+        // Committed upward drag hands off its progress directly to the route.
+        final openDrag = await tester.startGesture(
+          tester.getCenter(find.text('Song')),
+        );
+        await openDrag.moveBy(const Offset(0, -60));
+        await tester.pump();
+        await openDrag.moveBy(const Offset(0, -60));
+        await tester.pump();
+        expect(find.byKey(previewKey), findsOneWidget);
+        await openDrag.up();
+        await tester.pump();
+
+        final routes = observer.pushed.whereType<NowPlayingRoute>().toList();
+        expect(routes, hasLength(1));
+        expect(routes.single.initialOpenProgress, greaterThan(0.1));
+        // The pushed route is laid out offstage for this frame, and the
+        // preview still covers the page under it.
+        expect(find.byKey(previewKey), findsOneWidget);
+        await tester.pump();
+        expect(find.byKey(previewKey), findsNothing);
+        await tester.pumpAndSettle();
+        expect(NowPlayingRoute.moving.value, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('${configuration.name}: a preview caught while it settles '
+        'goes on from where it is drawn', (tester) async {
+      const previewKey = ValueKey('mini-player-drag-preview');
+      await pumpPlayer(tester);
+      final bar = tester.getCenter(find.text('Song'));
+      final first = await tester.startGesture(bar);
+      await first.moveBy(const Offset(0, -40));
+      await tester.pump();
+      await first.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      final caughtTop = tester.getRect(find.byKey(previewKey)).top;
+
+      final second = await tester.startGesture(bar);
+      await second.moveBy(const Offset(0, -25));
+      await tester.pump();
+      expect(tester.getRect(find.byKey(previewKey)).top, lessThan(caughtTop));
+      await second.up();
+      await tester.pumpAndSettle();
+      expect(find.byKey(previewKey), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('${configuration.name}: a tap while a preview settles opens '
+        'the player without it', (tester) async {
+      const previewKey = ValueKey('mini-player-drag-preview');
+      final observer = _PushObserver();
+      await pumpPlayer(tester, observer: observer);
+      final bar = tester.getCenter(find.text('Song'));
+      final drag = await tester.startGesture(bar);
+      await drag.moveBy(const Offset(0, -40));
+      await tester.pump();
+      await drag.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.byKey(previewKey), findsOneWidget);
+
+      await tester.tapAt(bar);
+      await tester.pump();
+      expect(observer.pushed.whereType<NowPlayingRoute>(), hasLength(1));
+      expect(find.byKey(previewKey), findsNothing);
+      await tester.pumpAndSettle();
+      expect(NowPlayingRoute.moving.value, isFalse);
       expect(tester.takeException(), isNull);
     });
   }

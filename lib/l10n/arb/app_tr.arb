@@ -863,6 +863,7 @@
   "@aboutSpecialThanks": {
     "description": "Section for special thanks"
   },
+  "aboutRadioBrowserDesc": "Topluluğun güncel tuttuğu canlı radyo istasyonları rehberi.",
   "aboutLinks": "Linkler",
   "@aboutLinks": {
     "description": "Section for external links"
@@ -2158,6 +2159,8 @@
   "@trackDiscNumber": {
     "description": "Metadata label - disc number"
   },
+  "albumTrackFormatSetting": "Albümlerde dosya biçimini göster",
+  "albumTrackDurationSetting": "Albümlerde parça süresi",
   "trackDuration": "Süre",
   "@trackDuration": {
     "description": "Metadata label - track length"
@@ -8285,18 +8288,6 @@
         "type": "String"
       }
     }
-  },
-  "homeTaglineListening": "Ne dinliyoruz?",
-  "@homeTaglineListening": {
-    "description": "Rotating Home prompt under the greeting"
-  },
-  "homeTaglineLink": "Bir bağlantın mı var? Aramaya bırak",
-  "@homeTaglineLink": {
-    "description": "Rotating Home prompt explaining that links can be pasted into search"
-  },
-  "homeTaglineDiscover": "Bir sonraki favori albümünü bul",
-  "@homeTaglineDiscover": {
-    "description": "Rotating Home prompt under the greeting"
   },
   "homeContinueListening": "Dinlemeye devam et",
   "@homeContinueListening": {

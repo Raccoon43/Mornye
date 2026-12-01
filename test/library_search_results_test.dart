@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -60,6 +61,108 @@ LibrarySearchHit _hit(
 );
 
 void main() {
+  testWidgets('typo fallback waits for all visible literal results', (
+    tester,
+  ) async {
+    final lastSection = Completer<List<LibrarySearchHit>>();
+    final fuzzyKinds = <LibrarySearchKind>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          librarySearchProvider.overrideWith(
+            (ref, request) async => request.kind == LibrarySearchKind.playlists
+                ? lastSection.future
+                : [],
+          ),
+          libraryTypoSearchProvider.overrideWith((ref, request) async {
+            fuzzyKinds.add(request.kind);
+            return [_hit(request.kind, 0, query: 'Dracula')];
+          }),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                LibrarySearchResults(query: 'fracula', onOpenArtist: (_) {}),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(fuzzyKinds, isEmpty);
+    lastSection.complete([
+      _hit(LibrarySearchKind.playlists, 0, query: 'Fracula'),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('Fracula playlists 0'), findsOneWidget);
+    expect(fuzzyKinds, isEmpty);
+    // The playlist is outside the Songs filter, where the typo now qualifies.
+    await tester.tap(find.widgetWithText(AppChoiceChip, 'Songs'));
+    await tester.pumpAndSettle();
+    expect(fuzzyKinds, [LibrarySearchKind.songs]);
+    expect(find.text('Dracula songs 0'), findsOneWidget);
+  });
+
+  testWidgets('results arriving kind by kind and a new query keep the filter '
+      'chips', (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final query = ValueNotifier('Fo');
+    addTearDown(query.dispose);
+    final pending = <LibrarySearchKind, Completer<List<LibrarySearchHit>>>{};
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          librarySearchProvider.overrideWith((ref, request) {
+            final results = Completer<List<LibrarySearchHit>>();
+            pending[request.kind] = results;
+            return results.future;
+          }),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ValueListenableBuilder<String>(
+              valueListenable: query,
+              builder: (context, value, _) => CustomScrollView(
+                slivers: [
+                  LibrarySearchResults(query: value, onOpenArtist: (_) {}),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    AppChoiceChip chip(String label) =>
+        tester.widget(find.widgetWithText(AppChoiceChip, label));
+    final all = chip('All');
+    for (final kind in LibrarySearchKind.values) {
+      pending[kind]!.complete([_hit(kind, 0)]);
+      await tester.pump();
+    }
+    expect(find.text('Found songs 0'), findsOneWidget);
+    expect(chip('All'), same(all));
+
+    query.value = 'Found';
+    await tester.pump();
+    expect(chip('All'), same(all));
+
+    // Choosing a filter makes them again.
+    await tester.tap(find.widgetWithText(AppChoiceChip, 'Songs'));
+    await tester.pump();
+    expect(chip('Songs').selected, isTrue);
+    expect(chip('All').selected, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final desktop in [false, true]) {
     for (final mornye in [false, true]) {
       testWidgets(
@@ -82,6 +185,9 @@ void main() {
             ProviderScope(
               overrides: [
                 librarySearchProvider.overrideWith((ref, request) async => []),
+                libraryTypoSearchProvider.overrideWith(
+                  (ref, request) async => [],
+                ),
                 libraryLyricsIndexProvider.overrideWith((ref) {
                   started++;
                   ref.onDispose(() => stopped++);
@@ -479,6 +585,8 @@ void main() {
         600,
         scrollable: find.byType(Scrollable).first,
       );
+      // The button names what it does, not the kind above it.
+      expect(findByTooltip('Show more'), findsOneWidget);
       await tester.tap(findAppIcon(Icons.expand_more));
       await tester.pumpAndSettle();
       expect(requests.last.offset, 40);
@@ -486,7 +594,9 @@ void main() {
     });
   }
 
-  testWidgets('Material joins the song results into one run', (tester) async {
+  testWidgets('Material joins the results of each kind into a run', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -531,15 +641,22 @@ void main() {
       (widget) => widget is TrackCardSegment && widget.last,
     );
     await tester.scrollUntilVisible(last, 200, scrollable: scrollable);
-    expect(tester.widget<TrackCardSegment>(last).first, isFalse);
-    // Other kinds stay flat rows outside any run.
-    expect(
-      find.ancestor(
-        of: find.textContaining('Found albums'),
-        matching: find.byType(TrackCardSegment),
-      ),
-      findsNothing,
-    );
+    expect(tester.widget<TrackCardSegment>(last.first).first, isFalse);
+    // Albums, artists and playlists are runs of the same filled rows.
+    for (final kind in ['albums', 'artists', 'playlists']) {
+      final first = find.text('Found $kind 0');
+      await tester.scrollUntilVisible(first, 200, scrollable: scrollable);
+      expect(segment('Found $kind 0').first, isTrue);
+      expect(segment('Found $kind 0').last, isFalse);
+      expect(
+        tester
+            .widget<TrackCard>(
+              find.ancestor(of: first, matching: find.byType(TrackCard)),
+            )
+            .style,
+        TrackCardStyle.filled,
+      );
+    }
     expect(tester.takeException(), isNull);
   });
 
@@ -800,6 +917,59 @@ void main() {
     });
   }
 
+  testWidgets('a right press on a Mornye computer opens a cover menu at once', (
+    tester,
+  ) async {
+    debugDesktopPlatformOverride = true;
+    addTearDown(() => debugDesktopPlatformOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1280, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          librarySearchProvider.overrideWith(
+            (ref, request) async => List.generate(
+              request.limit,
+              (i) => _hit(request.kind, request.offset + i),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: MornyeTheme.build(Brightness.dark),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                LibrarySearchResults(query: 'Found', onOpenArtist: (_) {}),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(findByTooltip('Grid'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open'), findsNothing);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('albums::0'))),
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    // As in the reference app, the menu is up before the release.
+    expect(find.text('Open'), findsOneWidget);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('Open'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('crossing the cover breakpoint keeps the overview hits', (
     tester,
   ) async {
@@ -851,4 +1021,44 @@ void main() {
     expect(requests, hasLength(searched));
     expect(tester.takeException(), isNull);
   });
+
+  for (final mornye in [false, true]) {
+    testWidgets('a search with no matches says so ($mornye)', (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final fallback = <LibrarySearchKind>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            librarySearchProvider.overrideWith((ref, request) async => []),
+            libraryTypoSearchProvider.overrideWith((ref, request) async {
+              fallback.add(request.kind);
+              return [];
+            }),
+          ],
+          child: MaterialApp(
+            theme: mornye ? MornyeTheme.build(Brightness.dark) : ThemeData(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: CustomScrollView(
+                slivers: [
+                  LibrarySearchResults(query: 'Nothing', onOpenArtist: (_) {}),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No results'), findsOneWidget);
+      expect(
+        fallback,
+        unorderedEquals([LibrarySearchKind.songs, LibrarySearchKind.artists]),
+      );
+      expect(find.text('Try another keyword'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

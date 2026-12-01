@@ -67,10 +67,8 @@ Future<void> pickAndShowAudioCompare(
   int referenceSize = 0,
 }) async {
   final l10n = context.l10n;
-  final messenger = ScaffoldMessenger.of(context);
-  void say(String message) => messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+  // Called only while [context] is mounted.
+  void say(String message) => showAppSnackBar(context, content: Text(message));
 
   PlatformFile? file;
   try {
@@ -936,9 +934,37 @@ class _ResidualTimeline extends StatefulWidget {
 class _ResidualTimelineState extends State<_ResidualTimeline> {
   AudioCompareChannel _channel = AudioCompareChannel.combined;
   int? _selected;
+  late List<double> _values;
+  late (double, double) _range;
+  AudioComparePeak? _peak;
 
-  List<double> get _values =>
-      audioCompareSeries(widget.result.windows, _channel);
+  @override
+  void initState() {
+    super.initState();
+    _recomputeSeries();
+  }
+
+  @override
+  void didUpdateWidget(_ResidualTimeline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.result, widget.result)) {
+      _recomputeSeries();
+    }
+  }
+
+  void _recomputeSeries() {
+    _values = audioCompareSeries(widget.result.windows, _channel);
+    _range = _audioCompareRange(_values);
+    _peak = audioComparePeakFor(widget.result.windows, _channel);
+  }
+
+  void _setChannel(AudioCompareChannel channel) {
+    if (_channel == channel) return;
+    setState(() {
+      _channel = channel;
+      _recomputeSeries();
+    });
+  }
 
   void _select(Offset position, double width) {
     final windows = widget.result.windows;
@@ -959,9 +985,9 @@ class _ResidualTimelineState extends State<_ResidualTimeline> {
     final tokens = context.tokens;
     final result = widget.result;
     final values = _values;
-    final range = _audioCompareRange(values);
+    final range = _range;
     final selected = _selected;
-    final peak = audioComparePeakFor(result.windows, _channel);
+    final peak = _peak;
     final stereo = result.channels > 1;
     final labels = [
       l10n.audioCompareChannelBoth,
@@ -978,7 +1004,7 @@ class _ResidualTimelineState extends State<_ResidualTimeline> {
               selectedIndex: _channel.index,
               samplesBackdrop: false,
               onChanged: (index) =>
-                  setState(() => _channel = AudioCompareChannel.values[index]),
+                  _setChannel(AudioCompareChannel.values[index]),
             )
           else
             SettingsSegmentedChoice<AudioCompareChannel>(
@@ -990,7 +1016,7 @@ class _ResidualTimelineState extends State<_ResidualTimeline> {
                   ),
               ],
               selected: _channel,
-              onChanged: (channel) => setState(() => _channel = channel),
+              onChanged: _setChannel,
             ),
           SizedBox(height: tokens.gapMd),
         ],
@@ -1014,21 +1040,45 @@ class _ResidualTimelineState extends State<_ResidualTimeline> {
                     _select(details.localPosition, width),
                 onHorizontalDragUpdate: (details) =>
                     _select(details.localPosition, width),
-                child: CustomPaint(
-                  size: Size(width, height),
-                  painter: _ResidualTimelinePainter(
-                    values: values,
-                    duration: result.durationSeconds,
-                    minDb: range.$1,
-                    maxDb: range.$2,
-                    selected: selected,
-                    accent: cs.primary,
-                    muted: cs.outlineVariant,
-                    grid: cs.outlineVariant.withValues(alpha: 0.5),
-                    label: cs.onSurfaceVariant,
-                    labelStyle:
-                        theme.textTheme.labelSmall ??
-                        const TextStyle(fontSize: 10),
+                child: SizedBox(
+                  width: width,
+                  height: height,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          size: Size(width, height),
+                          painter: _ResidualTimelinePainter(
+                            values: values,
+                            duration: result.durationSeconds,
+                            minDb: range.$1,
+                            maxDb: range.$2,
+                            accent: cs.primary,
+                            muted: cs.outlineVariant,
+                            grid: cs.outlineVariant.withValues(alpha: 0.5),
+                            label: cs.onSurfaceVariant,
+                            labelStyle:
+                                theme.textTheme.labelSmall ??
+                                const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ),
+                      if (selected != null)
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            size: Size(width, height),
+                            painter: _ResidualTimelineSelectionPainter(
+                              values: values,
+                              minDb: range.$1,
+                              maxDb: range.$2,
+                              selected: selected,
+                              accent: cs.primary,
+                              label: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -1116,7 +1166,6 @@ class _ResidualTimelinePainter extends CustomPainter {
     required this.duration,
     required this.minDb,
     required this.maxDb,
-    required this.selected,
     required this.accent,
     required this.muted,
     required this.grid,
@@ -1131,7 +1180,6 @@ class _ResidualTimelinePainter extends CustomPainter {
   final double duration;
   final double minDb;
   final double maxDb;
-  final int? selected;
   final Color accent;
   final Color muted;
   final Color grid;
@@ -1222,20 +1270,6 @@ class _ResidualTimelinePainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round,
       );
       canvas.restore();
-
-      final index = selected;
-      if (index != null && index < values.length) {
-        final x = plot.left + (index + 0.5) / values.length * plot.width;
-        final y = yFor(values[index]);
-        canvas.drawLine(
-          Offset(x, plot.top),
-          Offset(x, plot.bottom),
-          Paint()
-            ..color = label
-            ..strokeWidth = 1,
-        );
-        canvas.drawCircle(Offset(x, y), 4, Paint()..color = accent);
-      }
     }
   }
 
@@ -1253,20 +1287,78 @@ class _ResidualTimelinePainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    final dx = rightAlign
-        ? anchor.dx - painter.width
-        : anchor.dx - painter.width / 2;
-    final dy = top ? anchor.dy : anchor.dy - painter.height / 2;
-    painter.paint(canvas, Offset(dx, dy));
+    try {
+      final dx = rightAlign
+          ? anchor.dx - painter.width
+          : anchor.dx - painter.width / 2;
+      final dy = top ? anchor.dy : anchor.dy - painter.height / 2;
+      painter.paint(canvas, Offset(dx, dy));
+    } finally {
+      painter.dispose();
+    }
   }
 
   @override
   bool shouldRepaint(covariant _ResidualTimelinePainter old) =>
       !identical(old.values, values) ||
-      old.selected != selected ||
+      old.duration != duration ||
       old.minDb != minDb ||
       old.maxDb != maxDb ||
       old.accent != accent ||
       old.muted != muted ||
+      old.grid != grid ||
+      old.label != label ||
+      old.labelStyle != labelStyle;
+}
+
+class _ResidualTimelineSelectionPainter extends CustomPainter {
+  _ResidualTimelineSelectionPainter({
+    required this.values,
+    required this.minDb,
+    required this.maxDb,
+    required this.selected,
+    required this.accent,
+    required this.label,
+  });
+
+  final List<double> values;
+  final double minDb;
+  final double maxDb;
+  final int selected;
+  final Color accent;
+  final Color label;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (selected < 0 || selected >= values.length) return;
+    final plot = Rect.fromLTRB(
+      _ResidualTimelinePainter.leftGutter,
+      4,
+      size.width,
+      size.height - _ResidualTimelinePainter.bottomGutter,
+    );
+    if (plot.width <= 0 || plot.height <= 0) return;
+    final x = plot.left + (selected + 0.5) / values.length * plot.width;
+    final y =
+        plot.bottom -
+        ((values[selected].clamp(minDb, maxDb) - minDb) / (maxDb - minDb)) *
+            plot.height;
+    canvas.drawLine(
+      Offset(x, plot.top),
+      Offset(x, plot.bottom),
+      Paint()
+        ..color = label
+        ..strokeWidth = 1,
+    );
+    canvas.drawCircle(Offset(x, y), 4, Paint()..color = accent);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ResidualTimelineSelectionPainter old) =>
+      !identical(old.values, values) ||
+      old.selected != selected ||
+      old.minDb != minDb ||
+      old.maxDb != maxDb ||
+      old.accent != accent ||
       old.label != label;
 }

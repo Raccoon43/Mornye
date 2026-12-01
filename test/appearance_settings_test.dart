@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,8 +10,11 @@ import 'package:mornye/providers/theme_provider.dart';
 import 'package:mornye/screens/settings/appearance_settings_page.dart';
 import 'package:mornye/theme/dynamic_color_wrapper.dart';
 import 'package:mornye/theme/mornye_theme.dart';
+import 'package:mornye/widgets/app_slider.dart';
 import 'package:mornye/widgets/mornye_chrome.dart';
+import 'package:mornye/widgets/settings_group.dart';
 
+import 'support/app_icon_finder.dart';
 import 'support/tooltip_finder.dart';
 
 void main() {
@@ -147,6 +151,27 @@ void main() {
     expect(tester.state(find.byKey(const ValueKey('app-state'))), before);
   });
 
+  testWidgets('the Mornye style preview titles its page as a real page does', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({kThemeStyleKey: 'mornye'});
+    final prefs = await SharedPreferences.getInstance();
+    await openSettings(tester, prefs);
+    TextStyle resolved(Finder text) {
+      final widget = tester.widget<Text>(text);
+      return DefaultTextStyle.of(
+        tester.element(text),
+      ).style.merge(widget.style);
+    }
+
+    // The page's own large title, and the preview's above its tab bar.
+    final page = resolved(find.text('Appearance').first);
+    final preview = resolved(find.text('Library').first);
+    expect(preview.fontSize, page.fontSize);
+    expect(preview.fontWeight, page.fontWeight);
+    expect(preview.letterSpacing, page.letterSpacing);
+  });
+
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets(
       'glass outlines toggle survives restart and local themes ($mode)',
@@ -211,7 +236,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.drag(slider, const Offset(160, 0));
       await tester.pumpAndSettle();
-      expect(tester.widget<Slider>(slider).value, 1);
+      expect(tester.widget<AppSlider>(slider).value, 1);
       expect(prefs.getDouble(kMornyeGlassClarityKey), 1);
       final context = tester.element(slider);
       expect(MornyeTheme.glassClarityOf(context), 1);
@@ -228,12 +253,12 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox());
       await openSettings(tester, prefs);
-      expect(tester.widget<Slider>(slider).value, 1);
+      expect(tester.widget<AppSlider>(slider).value, 1);
       await tester.ensureVisible(slider);
       await tester.pumpAndSettle();
       await tester.drag(slider, const Offset(-320, 0));
       await tester.pumpAndSettle();
-      expect(tester.widget<Slider>(slider).value, 0);
+      expect(tester.widget<AppSlider>(slider).value, 0);
       expect(prefs.getDouble(kMornyeGlassClarityKey), 0);
       expect(
         find.byKey(const ValueKey('mornye-glass-clear-performance')),
@@ -257,7 +282,7 @@ void main() {
       );
       await tester.ensureVisible(slider);
       await tester.pumpAndSettle();
-      expect(tester.widget<Slider>(slider).onChanged, isNull);
+      expect(tester.widget<AppSlider>(slider).onChanged, isNull);
       expect(
         find.byKey(const ValueKey('mornye-glass-clear-performance')),
         findsNothing,
@@ -269,7 +294,10 @@ void main() {
       );
       await tester.drag(slider, const Offset(160, 0));
       await tester.pumpAndSettle();
-      expect(tester.widget<Slider>(slider).value, kDefaultMornyeGlassClarity);
+      expect(
+        tester.widget<AppSlider>(slider).value,
+        kDefaultMornyeGlassClarity,
+      );
       expect(prefs.getDouble(kMornyeGlassClarityKey), isNull);
 
       final forceBlur = find.text('Always use blur effects');
@@ -289,7 +317,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(hint, findsNothing);
-      expect(tester.widget<Slider>(slider).onChanged, isNotNull);
+      expect(tester.widget<AppSlider>(slider).onChanged, isNotNull);
       await tester.drag(slider, const Offset(160, 0));
       await tester.pumpAndSettle();
       expect(prefs.getDouble(kMornyeGlassClarityKey), 1);
@@ -313,7 +341,7 @@ void main() {
       final slider = find.byKey(const ValueKey('mornye-glass-clarity'));
       await tester.ensureVisible(slider);
       await tester.pumpAndSettle();
-      expect(tester.widget<Slider>(slider).onChanged, isNull);
+      expect(tester.widget<AppSlider>(slider).onChanged, isNull);
       expect(
         tester
             .widget<Text>(
@@ -339,7 +367,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(tester.widget<Slider>(slider).onChanged, isNotNull);
+      expect(tester.widget<AppSlider>(slider).onChanged, isNotNull);
       expect(
         find.byKey(const ValueKey('mornye-glass-clarity-unavailable')),
         findsNothing,
@@ -354,8 +382,8 @@ void main() {
       await openSettings(tester, prefs);
       await tester.ensureVisible(slider);
       await tester.pumpAndSettle();
-      expect(tester.widget<Slider>(slider).onChanged, isNotNull);
-      expect(tester.widget<Slider>(slider).value, 1);
+      expect(tester.widget<AppSlider>(slider).onChanged, isNotNull);
+      expect(tester.widget<AppSlider>(slider).value, 1);
       expect(tester.takeException(), isNull);
     });
 
@@ -412,6 +440,108 @@ void main() {
         Theme.of(tester.element(page)).colorScheme.primary,
         initial.colorScheme.primary,
       );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('the Mornye preview shows the tabs the Mornye bar has', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({kThemeStyleKey: 'mornye'});
+    final prefs = await SharedPreferences.getInstance();
+    await openSettings(tester, prefs);
+    final bar = find.byType(MornyeTabBar);
+    expect(bar, findsOneWidget);
+    Finder inBar(String label) =>
+        find.descendant(of: bar, matching: find.text(label));
+    expect(inBar('Home'), findsWidgets);
+    expect(inBar('Library'), findsWidgets);
+    expect(inBar('Search'), findsWidgets);
+    expect(inBar('Settings'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Mornye accent swatches share one row on a phone', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({kThemeStyleKey: 'mornye'});
+    final prefs = await SharedPreferences.getInstance();
+    await openSettings(tester, prefs);
+    final first = findByTooltip('Red (default)');
+    await tester.ensureVisible(first);
+    await tester.pumpAndSettle();
+    final swatches = find.descendant(
+      of: find.ancestor(of: first, matching: find.byType(Row)).first,
+      matching: find.byType(IconButton),
+    );
+    expect(swatches, findsNWidgets(MornyeAccent.values.length));
+    final top = tester.getTopLeft(first).dy;
+    for (final swatch in swatches.evaluate()) {
+      final box = swatch.renderObject! as RenderBox;
+      expect(box.localToGlobal(Offset.zero).dy, top);
+      expect(box.size.width, inInclusiveRange(36, 48));
+      expect(box.size.height, box.size.width);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final style in AppThemeStyle.values) {
+    testWidgets('Custom font and App Language line up with their '
+        'neighbours ($style)', (tester) async {
+      SharedPreferences.setMockInitialValues({kThemeStyleKey: style.name});
+      final prefs = await SharedPreferences.getInstance();
+      await openSettings(tester, prefs);
+      Future<double> left(String title) async {
+        final text = find.text(title);
+        await tester.scrollUntilVisible(
+          text,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        return tester.getTopLeft(text).dx;
+      }
+
+      final styleRow = await left('Material');
+      // A style is chosen in place: one check, and no arrow on the other.
+      for (final name in ['Material', 'Mornye']) {
+        final row = find.ancestor(
+          of: find.text(name),
+          matching: find.byType(SettingsItem),
+        );
+        expect(
+          find.descendant(of: row, matching: find.byType(SettingsChoiceMark)),
+          findsOneWidget,
+        );
+        for (final arrow in [Icons.chevron_right, CupertinoIcons.forward]) {
+          expect(
+            find.descendant(of: row, matching: findAppIcon(arrow)),
+            findsNothing,
+          );
+        }
+      }
+      final neighbour = await left('Use system font');
+      expect(styleRow, neighbour);
+      expect(await left('Custom font'), neighbour);
+      expect(await left('App Language'), neighbour);
+      if (style == AppThemeStyle.mornye) {
+        // History View is a row title over the same control as the theme.
+        expect(await left('History View'), neighbour);
+        final block = find.ancestor(
+          of: find.text('History View'),
+          matching: find.byType(SettingsSearchTarget),
+        );
+        expect(
+          find.descendant(
+            of: block,
+            matching: find.byType(MornyeSegmentedControl),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('List'));
+        await tester.pumpAndSettle();
+        expect(prefs.getString('app_settings'), contains('"list"'));
+      }
       expect(tester.takeException(), isNull);
     });
   }

@@ -97,8 +97,13 @@ class _DesktopMiniPlayerState extends ConsumerState<DesktopMiniPlayer> {
       currentMediaItemProvider,
       (previous, next) {
         if (previous?.value?.id == next.value?.id && previous != null) return;
+        // A station or talk has no lyrics to read.
+        final item = next.value;
         unawaited(
-          _metadata.load(next.value, inspectUnresolvedContentUri: true),
+          _metadata.load(
+            mediaKindOf(item).isSong ? item : null,
+            inspectUnresolvedContentUri: true,
+          ),
         );
       },
       fireImmediately: true,
@@ -116,8 +121,12 @@ class _DesktopMiniPlayerState extends ConsumerState<DesktopMiniPlayer> {
   Widget build(BuildContext context) {
     final mediaItem = ref.watch(currentMediaItemProvider).value;
     if (context.isMornye) return _buildPanel(context, mediaItem);
+    // Only the fill fades; moving the whole scheme rebuilt the panel on
+    // every frame of a song change.
     return PlayerArtworkTheme(
       artUri: mediaItem?.artUri?.toString(),
+      fadesSurfaceOnly: true,
+      background: _barFill,
       child: Builder(builder: (context) => _buildPanel(context, mediaItem)),
     );
   }
@@ -138,7 +147,7 @@ class _DesktopMiniPlayerState extends ConsumerState<DesktopMiniPlayer> {
             if (mornye)
               MornyePlayerBackground(artUri: mediaItem?.artUri)
             else
-              ColoredBox(color: colorScheme.surfaceContainer),
+              PlayerArtworkSurface(surface: colorScheme.surfaceContainer),
             // Behind the content, so empty space and text drag the window
             // while the controls keep their clicks.
             const Positioned.fill(
@@ -174,6 +183,7 @@ class _DesktopMiniPlayerState extends ConsumerState<DesktopMiniPlayer> {
     final mornye = context.isMornye;
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = context.l10n;
+    final song = mediaKindOf(mediaItem).isSong;
     final buttonStyle = IconButton.styleFrom(
       minimumSize: const Size.square(36),
       padding: const EdgeInsets.all(6),
@@ -228,22 +238,23 @@ class _DesktopMiniPlayerState extends ConsumerState<DesktopMiniPlayer> {
                     ),
                     onPressed: () => setDesktopMiniPlayer(open: false),
                   ),
-                  AppIconButton(
-                    key: const ValueKey('desktop-mini-player-lyrics'),
-                    tooltip: l10n.nowPlayingTabLyrics,
-                    iconSize: 20,
-                    style: buttonStyle,
-                    isSelected: lyrics,
-                    color: lyrics
-                        ? colorScheme.primary
-                        : colorScheme.onSurfaceVariant,
-                    icon: AppIcon(
-                      mornye
-                          ? CupertinoIcons.quote_bubble
-                          : Icons.lyrics_outlined,
+                  if (song)
+                    AppIconButton(
+                      key: const ValueKey('desktop-mini-player-lyrics'),
+                      tooltip: l10n.nowPlayingTabLyrics,
+                      iconSize: 20,
+                      style: buttonStyle,
+                      isSelected: lyrics,
+                      color: lyrics
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                      icon: AppIcon(
+                        mornye
+                            ? CupertinoIcons.quote_bubble
+                            : Icons.lyrics_outlined,
+                      ),
+                      onPressed: _toggleMiniPlayerLyrics,
                     ),
-                    onPressed: _toggleMiniPlayerLyrics,
-                  ),
                 ],
               ),
             ],
@@ -260,7 +271,20 @@ class _DesktopMiniPlayerState extends ConsumerState<DesktopMiniPlayer> {
             child: _SeekRow(mediaItem: mediaItem, dense: true),
           ),
         ),
-        if (lyrics) Expanded(child: _MiniPlayerLyrics(metadata: _metadata)),
+        if (lyrics && song)
+          Expanded(
+            // Says nothing plays, as the inspector does, not "No lyrics".
+            child: mediaItem == null
+                ? Center(
+                    child: Text(
+                      l10n.nowPlayingNothingPlaying,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                : _MiniPlayerLyrics(metadata: _metadata),
+          ),
       ],
     );
   }
@@ -335,15 +359,39 @@ class _MiniPlayerLyricsState extends ConsumerState<_MiniPlayerLyrics>
     super.dispose();
   }
 
+  static bool _shouldRebuildForPlayback(
+    PlaybackState? previous,
+    PlaybackState? next,
+  ) {
+    if (previous == null || next == null) return previous != next;
+    if (previous.playing != next.playing ||
+        previous.processingState != next.processingState ||
+        previous.speed != next.speed ||
+        previous.queueIndex != next.queueIndex) {
+      return true;
+    }
+    if (!next.playing) {
+      return previous.updatePosition != next.updatePosition;
+    }
+    return (next.position - previous.position).abs() >
+        const Duration(milliseconds: 350);
+  }
+
   /// The lead line playing now. Playback reports its position only when its
   /// state changes, so a timer rebuilds the view when the next line starts.
   int _followPlayback(WidgetRef ref, List<LyricLine> lines) {
     _nextLine?.cancel();
-    final state =
-        (_visible
-                ? ref.watch(playbackStateProvider)
-                : ref.read(playbackStateProvider))
-            .value;
+    if (_visible) {
+      ref.listen<AsyncValue<PlaybackState>>(playbackStateProvider, (
+        previous,
+        next,
+      ) {
+        if (_shouldRebuildForPlayback(previous?.value, next.value) && mounted) {
+          setState(() {});
+        }
+      });
+    }
+    final state = ref.read(playbackStateProvider).value;
     final position = state?.position ?? Duration.zero;
     final current = _sungLineAt(lines, position);
     final next = _leadLineAfter(lines, current);

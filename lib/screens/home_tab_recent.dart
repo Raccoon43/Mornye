@@ -46,9 +46,17 @@ extension _HomeTabRecentUI on _HomeTabState {
     final uniqueItems = view.uniqueItems;
     final hasHiddenDownloads = view.hasHiddenDownloads;
 
+    // Mornye desktop sets the heading on Home's section margin and size.
+    final desktopMornye = context.isMornye && isDesktopPlatform;
+    final side = desktopMornye ? 24.0 : 16.0;
     return Padding(
       padding:
-          EdgeInsets.fromLTRB(16, 8, 16, uniqueItems.isEmpty ? 8 : 0) +
+          EdgeInsets.fromLTRB(
+            side,
+            desktopMornye ? 13 : 8,
+            side,
+            uniqueItems.isEmpty ? 8 : 0,
+          ) +
           EdgeInsets.symmetric(horizontal: homeContentInset(context)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -61,9 +69,14 @@ extension _HomeTabRecentUI on _HomeTabState {
                 child: _recentAccessAsCards
                     ? Text(
                         context.l10n.searchRecentlySearched,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: desktopMornye
+                            ? Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              )
+                            : Theme.of(context).textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
                       )
                     : Text(
                         context.l10n.homeRecent,
@@ -179,6 +192,9 @@ extension _HomeTabRecentUI on _HomeTabState {
     return subtitle != null ? '$label • $subtitle' : label;
   }
 
+  static String _recentKey(RecentAccessItem item) =>
+      '${item.type.name}:${item.id}';
+
   void _removeRecentAccessItem(RecentAccessItem item) {
     final notifier = ref.read(recentAccessProvider.notifier);
     if (item.providerId == 'download') {
@@ -203,7 +219,7 @@ extension _HomeTabRecentUI on _HomeTabState {
           : '${item.subtitle} - ${item.name}',
       child: _DownloadedOrRemoteCover(
         downloadedFilePath: item.providerId == 'download'
-            ? downloadFilePathByRecentKey['${item.type.name}:${item.id}']
+            ? downloadFilePathByRecentKey[_recentKey(item)]
             : null,
         imageUrl: item.imageUrl,
         width: size,
@@ -235,17 +251,23 @@ extension _HomeTabRecentUI on _HomeTabState {
     return SizedBox(
       height: cardHeight + 20,
       child: DesktopScrollArrows(
-        builder: (context, controller) => ListView.separated(
+        builder: (context, controller) => ListView.builder(
           key: const ValueKey('recent-access-cards'),
           controller: controller,
           scrollDirection: Axis.horizontal,
-          padding: EdgeInsets.fromLTRB(inset, 4, inset, 16),
+          itemExtent: 336,
+          padding: EdgeInsetsDirectional.fromSTEB(
+            inset,
+            4,
+            math.max(0, inset - 16),
+            16,
+          ),
           itemCount: view.uniqueItems.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 16),
           itemBuilder: (context, index) {
             final item = view.uniqueItems[index];
-            return KeyedSubtree(
+            return Padding(
               key: ValueKey('${item.type.name}:${item.id}'),
+              padding: const EdgeInsetsDirectional.only(end: 16),
               child: _buildRecentAccessCard(
                 item,
                 colorScheme,
@@ -302,63 +324,70 @@ extension _HomeTabRecentUI on _HomeTabState {
         borderRadius: BorderRadius.circular(tokens.radiusCard),
         clipBehavior: Clip.antiAlias,
         child: Builder(
-          builder: (cardContext) => InkWell(
-            onTap: () => _navigateToRecentItem(item),
-            onSecondaryTap: () => showMenu(cardContext),
-            onLongPress: () => showMenu(cardContext),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(
-                _recentCardPadding,
-                _recentCardPadding,
-                4,
-                _recentCardPadding,
+          // Cards show only on a computer, where the shared region opens
+          // the menu on the right press and takes the menu key.
+          builder: (cardContext) => DesktopContextMenuRegion(
+            onContextMenu: (_) => showMenu(cardContext),
+            child: InkWell(
+              onTap: () => _navigateToRecentItem(
+                item,
+                filePath: downloadFilePathByRecentKey[_recentKey(item)],
               ),
-              child: Row(
-                children: [
-                  _buildRecentAccessCover(
-                    item,
-                    colorScheme,
-                    downloadFilePathByRecentKey,
-                    fallbackIcon: typeIcon,
-                    radius: tokens.radiusThumb,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodyLarge,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _recentAccessSubtitle(item, typeLabel),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
+              onLongPress: () => showMenu(cardContext),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(
+                  _recentCardPadding,
+                  _recentCardPadding,
+                  4,
+                  _recentCardPadding,
+                ),
+                child: Row(
+                  children: [
+                    _buildRecentAccessCover(
+                      item,
+                      colorScheme,
+                      downloadFilePathByRecentKey,
+                      fallbackIcon: typeIcon,
+                      radius: tokens.radiusThumb,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodyLarge,
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Builder(
-                    builder: (buttonContext) => AppIconButton(
-                      tooltip: MaterialLocalizations.of(
-                        buttonContext,
-                      ).moreButtonTooltip,
-                      icon: Icon(
-                        Icons.more_horiz,
-                        color: colorScheme.onSurfaceVariant,
+                          const SizedBox(height: 2),
+                          Text(
+                            _recentAccessSubtitle(item, typeLabel),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
-                      onPressed: () => showMenu(buttonContext),
                     ),
-                  ),
-                ],
+                    Builder(
+                      builder: (buttonContext) => AppIconButton(
+                        tooltip: MaterialLocalizations.of(
+                          buttonContext,
+                        ).moreButtonTooltip,
+                        icon: Icon(
+                          Icons.more_horiz,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        onPressed: () => showMenu(buttonContext),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -378,7 +407,10 @@ extension _HomeTabRecentUI on _HomeTabState {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: InkWell(
-        onTap: () => _navigateToRecentItem(item),
+        onTap: () => _navigateToRecentItem(
+          item,
+          filePath: downloadFilePathByRecentKey[_recentKey(item)],
+        ),
         borderRadius: BorderRadius.circular(8),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
@@ -447,7 +479,11 @@ extension _HomeTabRecentUI on _HomeTabState {
         );
   }
 
-  Future<void> _navigateToRecentItem(RecentAccessItem item) async {
+  /// Opens [item]; [filePath] is the file of a downloaded recent.
+  Future<void> _navigateToRecentItem(
+    RecentAccessItem item, {
+    String? filePath,
+  }) async {
     _searchFocusNode.unfocus();
 
     switch (item.type) {
@@ -505,22 +541,25 @@ extension _HomeTabRecentUI on _HomeTabState {
         }
         return;
       case RecentAccessType.track:
-        final historyItem = await ref
-            .read(downloadHistoryProvider.notifier)
-            .getBySpotifyIdAsync(item.id);
+        // The file first: songs sent over Link have no source id.
+        final history = ref.read(downloadHistoryProvider.notifier);
+        final historyItem =
+            (filePath == null
+                ? null
+                : await history.getByFilePathAsync(filePath)) ??
+            await history.getBySpotifyIdAsync(item.id);
         if (!mounted) return;
         if (historyItem != null) {
           _navigateToMetadataScreen(historyItem);
         } else {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(item.name)));
+          showAppSnackBar(context, content: Text(item.name));
         }
         return;
       case RecentAccessType.playlist:
         if (item.id.trim().isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.recentPlaylistInfo(item.name))),
+          showAppSnackBar(
+            context,
+            content: Text(context.l10n.recentPlaylistInfo(item.name)),
           );
           return;
         }

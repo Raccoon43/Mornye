@@ -11,8 +11,19 @@ class _Footnote extends StatelessWidget {
     builder: (context, constraints) {
       final inset = settingsHorizontalInset(context, constraints.maxWidth) + 16;
       final theme = Theme.of(context);
+      // The form's notes sit on its control column.
+      final column = MornyeSettingsForm.of(context)
+          ? settingsFormColumn(constraints.maxWidth)
+          : null;
       return Padding(
-        padding: EdgeInsets.fromLTRB(inset, 4, inset, 8),
+        padding: column == null
+            ? EdgeInsets.fromLTRB(inset, 4, inset, 8)
+            : EdgeInsetsDirectional.fromSTEB(
+                column.controls,
+                0,
+                column.right,
+                8,
+              ),
         child: Text(
           text,
           style: theme.textTheme.bodySmall?.copyWith(
@@ -48,8 +59,46 @@ class _DetailValue extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 6),
-        AppIcon(Icons.chevron_right, size: 20, color: secondary),
+        AppIcon.adaptive(Icons.chevron_right, size: 20, color: secondary),
       ],
+    );
+  }
+}
+
+/// The desktop form's preset pop-up. A tone matching no preset shows as
+/// Custom; saved presets add a button to manage them.
+class _FormPresetRow extends ConsumerWidget {
+  const _FormPresetRow({required this.onManage});
+
+  final VoidCallback onManage;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final saved = ref.watch(equalizerProvider.select((s) => s.presets));
+    final selected = ref.watch(_selectedEqualizerPresetProvider);
+    final presets = [...EqualizerPreset.builtIn, ...saved];
+    final custom = selected == null;
+    final offset = custom ? 1 : 0;
+    return SettingsFormChoiceRow(
+      title: l10n.equalizerPresets,
+      labels: [
+        if (custom) l10n.equalizerCustom,
+        for (final preset in presets) preset.name,
+      ],
+      selectedIndex: custom ? 0 : presets.indexOf(selected),
+      onChanged: (index) {
+        if (index < offset) return;
+        ref
+            .read(equalizerProvider.notifier)
+            .applyPreset(presets[index - offset]);
+      },
+      footer: saved.isEmpty
+          ? null
+          : SettingsFormPushButton(
+              title: l10n.equalizerManagePresets,
+              onPressed: onManage,
+            ),
     );
   }
 }
@@ -77,6 +126,13 @@ class _ActionRow extends StatelessWidget {
         : destructive
         ? colors.error
         : colors.primary;
+    if (MornyeSettingsForm.of(context)) {
+      return SettingsFormButtonRow(
+        title: label,
+        titleColor: destructive ? colors.error : null,
+        onPressed: onTap,
+      );
+    }
     return Semantics(
       button: true,
       child: Column(
@@ -181,7 +237,7 @@ class _EqualizerOverview extends ConsumerWidget {
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
-                            '${settings.gains.length} ${l10n.equalizerBands.toLowerCase()} · ${l10n.equalizerPreamp} ${_signed(settings.inputGain)} dB',
+                            '${settings.parametric ? l10n.equalizerFilterCount(settings.filters.length) : '${settings.gains.length} ${l10n.equalizerBands.toLowerCase()}'} · ${l10n.equalizerPreamp} ${_signed(settings.inputGain)} dB',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodyMedium?.copyWith(
@@ -212,21 +268,37 @@ class _EqualizerOverview extends ConsumerWidget {
             label: l10n.equalizerCurveDescription,
             child: SizedBox(
               height: 152,
-              child: TweenAnimationBuilder<Color?>(
-                tween: ColorTween(end: curveColor),
-                duration: recolor.duration,
-                curve: recolor.curve,
-                builder: (context, color, _) => CustomPaint(
-                  size: Size.infinite,
-                  painter: _EqualizerCurve(
-                    settings: settings,
-                    color: color ?? curveColor,
-                    grid: colors.outlineVariant,
-                    label: colors.onSurfaceVariant,
-                    labelStyle: theme.textTheme.labelSmall!,
-                    textScaler: MediaQuery.textScalerOf(context),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(
+                    child: CustomPaint(
+                      size: Size.infinite,
+                      painter: _EqualizerGridPainter(
+                        grid: colors.outlineVariant,
+                        label: colors.onSurfaceVariant,
+                        labelStyle: theme.textTheme.labelSmall!,
+                        textScaler: MediaQuery.textScalerOf(context),
+                      ),
+                    ),
                   ),
-                ),
+                  TweenAnimationBuilder<Color?>(
+                    tween: ColorTween(end: curveColor),
+                    duration: recolor.duration,
+                    curve: recolor.curve,
+                    builder: (context, color, _) => RepaintBoundary(
+                      child: CustomPaint(
+                        size: Size.infinite,
+                        painter: _EqualizerCurve(
+                          settings: settings,
+                          color: color ?? curveColor,
+                          labelStyle: theme.textTheme.labelSmall!,
+                          textScaler: MediaQuery.textScalerOf(context),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -265,6 +337,9 @@ class _PresetBar extends ConsumerWidget {
     );
     final presets = [...EqualizerPreset.builtIn, ...custom];
     final selected = ref.watch(_selectedEqualizerPresetProvider);
+    final parametric = ref.watch(
+      equalizerProvider.select((state) => state.settings.parametric),
+    );
     final l10n = context.l10n;
     final tokens = context.tokens;
     return LayoutBuilder(
@@ -356,6 +431,12 @@ class _PresetBar extends ConsumerWidget {
                         label: l10n.equalizerExport,
                         leading: const AppIcon(Icons.ios_share),
                       ),
+                      if (parametric)
+                        AppMenuItem(
+                          value: _PresetAction.exportFilters,
+                          label: l10n.equalizerExportFilters,
+                          leading: const AppIcon(Icons.description_outlined),
+                        ),
                     ],
                   ),
                 ],
@@ -525,7 +606,10 @@ class _BandEditor extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: tokens.gapLg),
+            padding: settingsRowPadding(
+              context,
+              EdgeInsets.symmetric(horizontal: tokens.gapLg),
+            ),
             child: SizedBox(
               width: double.infinity,
               child: _countPicker(context, ref, count),
@@ -578,12 +662,16 @@ class _BandEditor extends ConsumerWidget {
                     ),
                   ),
                   scrolls
-                      ? SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: tokens.gapSm,
-                          ),
-                          child: faders,
+                      ? DesktopScrollArrows(
+                          builder: (context, controller) =>
+                              SingleChildScrollView(
+                                controller: controller,
+                                scrollDirection: Axis.horizontal,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: tokens.gapSm,
+                                ),
+                                child: faders,
+                              ),
                         )
                       : Padding(
                           padding: EdgeInsets.symmetric(
@@ -684,7 +772,10 @@ class _BandFader extends StatelessWidget {
                   max: 15,
                   origin: 0,
                   step: 0.5,
-                  knobRadius: ((width - 8) / 2).clamp(9.0, 14.0),
+                  // The form's knobs are 14.5 pt, as its other sliders'.
+                  knobRadius: MornyeSettingsForm.of(context)
+                      ? 7.25
+                      : ((width - 8) / 2).clamp(9.0, 14.0),
                   semanticLabel: semanticLabel,
                   semanticFormatterCallback: semantics,
                   onChanged: (v) => onChanged(_snap(v, 0.5)),
@@ -805,6 +896,17 @@ class _SliderTile extends ConsumerWidget {
     final subtitle = control == _ToneControl.preamp
         ? '${context.l10n.equalizerEffectivePreamp}: ${_signed(inputGain)} dB'
         : null;
+    final l10n = context.l10n;
+    // Balance names its side; a bare sign does not say which ear.
+    String format(double v) {
+      if (control != _ToneControl.balance) return _format(v);
+      final percent = v.abs().toStringAsFixed(0);
+      if (percent == '0') return l10n.equalizerBalanceCenter;
+      return v < 0
+          ? l10n.equalizerBalanceLeft(percent)
+          : l10n.equalizerBalanceRight(percent);
+    }
+
     void onChanged(double value) => ref
         .read(equalizerProvider.notifier)
         .update(control.change(ref.read(equalizerProvider).settings, value));
@@ -812,12 +914,14 @@ class _SliderTile extends ConsumerWidget {
     final colors = theme.colorScheme;
     final tokens = context.tokens;
     final mornye = context.isMornye;
+    // The desktop form draws its own slider and no hairlines between rows.
+    final levelSlider = mornye && !MornyeSettingsForm.of(context);
     final content = Padding(
       padding: EdgeInsetsDirectional.fromSTEB(
         tokens.rowPaddingH + (indented && !mornye ? 24 + tokens.rowIconGap : 0),
         tokens.rowPaddingVCompact,
         tokens.rowPaddingH,
-        mornye ? 0 : tokens.gapXs,
+        levelSlider ? 0 : tokens.gapXs,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -825,7 +929,7 @@ class _SliderTile extends ConsumerWidget {
           SliderValueHeader(
             title: title,
             subtitle: subtitle,
-            value: _format(value),
+            value: format(value),
             // Mornye rows, like iOS Settings, carry no leading glyphs.
             leading: icon == null || mornye
                 ? null
@@ -835,7 +939,7 @@ class _SliderTile extends ConsumerWidget {
                     size: 24,
                   ),
           ),
-          if (mornye)
+          if (levelSlider)
             MornyeLevelSlider(
               value: value.clamp(min, max),
               min: min,
@@ -843,7 +947,7 @@ class _SliderTile extends ConsumerWidget {
               origin: centered ? (min + max) / 2 : null,
               step: step,
               semanticLabel: title,
-              semanticFormatterCallback: _format,
+              semanticFormatterCallback: format,
               onChanged: (v) => onChanged(_snap(v, step).clamp(min, max)),
             )
           else
@@ -853,7 +957,7 @@ class _SliderTile extends ConsumerWidget {
               max: max,
               centered: centered,
               semanticLabel: title,
-              semanticFormatterCallback: _format,
+              semanticFormatterCallback: format,
               onChanged: (v) => onChanged(_snap(v, step).clamp(min, max)),
             ),
         ],
@@ -861,7 +965,7 @@ class _SliderTile extends ConsumerWidget {
     );
     return SettingsSearchTarget(
       label: title,
-      child: mornye && !last
+      child: levelSlider && !last
           ? Column(
               mainAxisSize: MainAxisSize.min,
               children: [
