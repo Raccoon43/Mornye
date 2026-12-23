@@ -18,6 +18,11 @@ AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => AppSettings(
   downloadTreeUri: json['downloadTreeUri'] as String? ?? '',
   autoFallback: json['autoFallback'] as bool? ?? true,
   embedMetadata: json['embedMetadata'] as bool? ?? true,
+  excludedDownloadTags:
+      (json['excludedDownloadTags'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      const [],
   embeddedCoverMaxDimension:
       (json['embeddedCoverMaxDimension'] as num?)?.toInt() ?? 0,
   artistTagMode: json['artistTagMode'] as String? ?? artistTagModeJoined,
@@ -47,6 +52,9 @@ AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => AppSettings(
   headphoneResume: readHeadphoneResume(json, 'headphoneResume') == null
       ? 'off'
       : headphoneResumeFromJson(readHeadphoneResume(json, 'headphoneResume')),
+  shuffleLibraryWhenEmpty: json['shuffleLibraryWhenEmpty'] as bool? ?? true,
+  stopWhenClearedFromRecents:
+      json['stopWhenClearedFromRecents'] as bool? ?? false,
   gaplessPlayback: json['gaplessPlayback'] as bool? ?? true,
   autoMix: json['autoMix'] as bool? ?? false,
   autoMixDuration: json['autoMixDuration'] == null
@@ -74,6 +82,7 @@ AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => AppSettings(
         unknownValue: AutoMixMatching.standard,
       ) ??
       AutoMixMatching.standard,
+  autoMixAlbumsStraight: json['autoMixAlbumsStraight'] as bool? ?? true,
   playbackSpeed: json['playbackSpeed'] == null
       ? 1
       : playbackSpeedFromJson(json['playbackSpeed']),
@@ -94,6 +103,13 @@ AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => AppSettings(
   podcastAutoDownload: json['podcastAutoDownload'] as bool? ?? false,
   podcastRemovePlayedDownloads:
       json['podcastRemovePlayedDownloads'] as bool? ?? true,
+  podcastFolder: json['podcastFolder'] as String? ?? '',
+  podcastFolderLabel: json['podcastFolderLabel'] as String? ?? '',
+  autoBackupEnabled: json['autoBackupEnabled'] as bool? ?? false,
+  autoBackupFrequency: json['autoBackupFrequency'] as String? ?? 'daily',
+  autoBackupFolder: json['autoBackupFolder'] as String? ?? '',
+  autoBackupFolderLabel: json['autoBackupFolderLabel'] as String? ?? '',
+  autoBackupFolderBookmark: json['autoBackupFolderBookmark'] as String? ?? '',
   discordRichPresenceEnabled:
       json['discordRichPresenceEnabled'] as bool? ?? false,
   usbBitPerfect: json['usbBitPerfect'] as bool? ?? false,
@@ -107,6 +123,7 @@ AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => AppSettings(
   skipSilence: json['skipSilence'] as bool? ?? false,
   spatialAudio: json['spatialAudio'] as bool? ?? true,
   windowsDolbyEngine: json['windowsDolbyEngine'] as bool? ?? true,
+  windowsDolbyLoudness: json['windowsDolbyLoudness'] as String? ?? 'match',
   queueNoDuplicates: json['queueNoDuplicates'] as bool? ?? false,
   queueLocked: json['queueLocked'] as bool? ?? false,
   exclusiveOutput: json['exclusiveOutput'] as bool? ?? false,
@@ -177,6 +194,7 @@ AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => AppSettings(
       ) ??
       AlbumTrackTime.compact,
   swipeToQueue: json['swipeToQueue'] as bool? ?? true,
+  libraryArtistPictures: json['libraryArtistPictures'] as bool? ?? false,
   librarySongTap:
       json['librarySongTap'] as String? ?? AppSettings.librarySongTapDetails,
   askQualityBeforeDownload: json['askQualityBeforeDownload'] as bool? ?? true,
@@ -219,6 +237,8 @@ AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => AppSettings(
   autoUpdateExtensions: json['autoUpdateExtensions'] as bool? ?? true,
   heroAnimationsEnabled: json['heroAnimationsEnabled'] as bool? ?? true,
   forceBackdropBlur: json['forceBackdropBlur'] as bool? ?? false,
+  hideStatusBar: json['hideStatusBar'] as bool? ?? false,
+  desktopSongsTable: json['desktopSongsTable'] as bool? ?? true,
   interfaceScale: json['interfaceScale'] == null
       ? 1
       : interfaceScaleFromJson(json['interfaceScale']),
@@ -231,6 +251,13 @@ AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => AppSettings(
   lyricsMode: json['lyricsMode'] as String? ?? 'embed',
   keepScreenOnLyrics: json['keepScreenOnLyrics'] as bool? ?? true,
   lockScreenLyrics: json['lockScreenLyrics'] as bool? ?? false,
+  lockScreenLyricsPreference:
+      $enumDecodeNullable(
+        _$LockScreenLyricsPreferenceEnumMap,
+        json['lockScreenLyricsPreference'],
+        unknownValue: LockScreenLyricsPreference.original,
+      ) ??
+      LockScreenLyricsPreference.original,
   lockScreenLyricsKeepTitle:
       json['lockScreenLyricsKeepTitle'] as bool? ?? false,
   lockScreenLyricsInNotification:
@@ -336,6 +363,7 @@ Map<String, dynamic> _$AppSettingsToJson(
   'downloadTreeUri': instance.downloadTreeUri,
   'autoFallback': instance.autoFallback,
   'embedMetadata': instance.embedMetadata,
+  'excludedDownloadTags': instance.excludedDownloadTags,
   'embeddedCoverMaxDimension': instance.embeddedCoverMaxDimension,
   'artistTagMode': instance.artistTagMode,
   'metadataSeparators': instance.metadataSeparators.toJson(),
@@ -349,6 +377,8 @@ Map<String, dynamic> _$AppSettingsToJson(
   'loudVolumeLevel': instance.loudVolumeLevel,
   'pauseOnMute': instance.pauseOnMute,
   'headphoneResume': instance.headphoneResume,
+  'shuffleLibraryWhenEmpty': instance.shuffleLibraryWhenEmpty,
+  'stopWhenClearedFromRecents': instance.stopWhenClearedFromRecents,
   'gaplessPlayback': instance.gaplessPlayback,
   'autoMix': instance.autoMix,
   'autoMixDuration': instance.autoMixDuration,
@@ -358,6 +388,7 @@ Map<String, dynamic> _$AppSettingsToJson(
   'autoMixEcho': instance.autoMixEcho,
   'autoMixLowPass': instance.autoMixLowPass,
   'autoMixMatching': _$AutoMixMatchingEnumMap[instance.autoMixMatching]!,
+  'autoMixAlbumsStraight': instance.autoMixAlbumsStraight,
   'playbackSpeed': instance.playbackSpeed,
   'playbackKeepPitch': instance.playbackKeepPitch,
   'playbackPitch': instance.playbackPitch,
@@ -369,6 +400,13 @@ Map<String, dynamic> _$AppSettingsToJson(
   'podcastNewEpisodeNotice': instance.podcastNewEpisodeNotice,
   'podcastAutoDownload': instance.podcastAutoDownload,
   'podcastRemovePlayedDownloads': instance.podcastRemovePlayedDownloads,
+  'podcastFolder': instance.podcastFolder,
+  'podcastFolderLabel': instance.podcastFolderLabel,
+  'autoBackupEnabled': instance.autoBackupEnabled,
+  'autoBackupFrequency': instance.autoBackupFrequency,
+  'autoBackupFolder': instance.autoBackupFolder,
+  'autoBackupFolderLabel': instance.autoBackupFolderLabel,
+  'autoBackupFolderBookmark': instance.autoBackupFolderBookmark,
   'discordRichPresenceEnabled': instance.discordRichPresenceEnabled,
   'usbBitPerfect': instance.usbBitPerfect,
   'usbDirect': instance.usbDirect,
@@ -381,6 +419,7 @@ Map<String, dynamic> _$AppSettingsToJson(
   'skipSilence': instance.skipSilence,
   'spatialAudio': instance.spatialAudio,
   'windowsDolbyEngine': instance.windowsDolbyEngine,
+  'windowsDolbyLoudness': instance.windowsDolbyLoudness,
   'queueNoDuplicates': instance.queueNoDuplicates,
   'queueLocked': instance.queueLocked,
   'exclusiveOutput': instance.exclusiveOutput,
@@ -425,6 +464,7 @@ Map<String, dynamic> _$AppSettingsToJson(
   'showAlbumTrackFormat': instance.showAlbumTrackFormat,
   'albumTrackTime': _$AlbumTrackTimeEnumMap[instance.albumTrackTime]!,
   'swipeToQueue': instance.swipeToQueue,
+  'libraryArtistPictures': instance.libraryArtistPictures,
   'librarySongTap': instance.librarySongTap,
   'askQualityBeforeDownload': instance.askQualityBeforeDownload,
   'enableLogging': instance.enableLogging,
@@ -447,6 +487,8 @@ Map<String, dynamic> _$AppSettingsToJson(
   'autoUpdateExtensions': instance.autoUpdateExtensions,
   'heroAnimationsEnabled': instance.heroAnimationsEnabled,
   'forceBackdropBlur': instance.forceBackdropBlur,
+  'hideStatusBar': instance.hideStatusBar,
+  'desktopSongsTable': instance.desktopSongsTable,
   'interfaceScale': instance.interfaceScale,
   'animationSpeed': instance.animationSpeed,
   'extensionVerificationBrowserMode': instance.extensionVerificationBrowserMode,
@@ -454,6 +496,8 @@ Map<String, dynamic> _$AppSettingsToJson(
   'lyricsMode': instance.lyricsMode,
   'keepScreenOnLyrics': instance.keepScreenOnLyrics,
   'lockScreenLyrics': instance.lockScreenLyrics,
+  'lockScreenLyricsPreference':
+      _$LockScreenLyricsPreferenceEnumMap[instance.lockScreenLyricsPreference]!,
   'lockScreenLyricsKeepTitle': instance.lockScreenLyricsKeepTitle,
   'lockScreenLyricsInNotification': instance.lockScreenLyricsInNotification,
   'lockScreenLyricsInWidget': instance.lockScreenLyricsInWidget,
@@ -548,4 +592,10 @@ const _$StartupTabEnumMap = {
   StartupTab.search: 'search',
   StartupTab.library: 'library',
   StartupTab.radio: 'radio',
+};
+
+const _$LockScreenLyricsPreferenceEnumMap = {
+  LockScreenLyricsPreference.original: 'original',
+  LockScreenLyricsPreference.romanization: 'romanization',
+  LockScreenLyricsPreference.translation: 'translation',
 };

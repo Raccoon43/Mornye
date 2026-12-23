@@ -64,6 +64,7 @@ const _hook = r'''
   XMLHttpRequest.prototype.setRequestHeader = function(k, v){ try { grab(this.__mornyeUrl, k, v); } catch(e){} return set.apply(this, arguments); };
 })();
 ''';
+
 /// A WebView on Spotify's login page that calls [onSession] once with the
 /// session the web player sends. Saved sign-in cookies skip the form.
 WebViewController spotifySessionWebView(

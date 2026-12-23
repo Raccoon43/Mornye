@@ -356,6 +356,7 @@ class _LyricsAiTranslationPageState
           switch (provider) {
             LyricsAiProvider.openAi => Icons.chat_bubble_outline,
             LyricsAiProvider.openRouter => Icons.alt_route_outlined,
+            LyricsAiProvider.aimlApi => Icons.hub_outlined,
             LyricsAiProvider.gemini => Icons.diamond_outlined,
             LyricsAiProvider.anthropic => Icons.psychology_outlined,
             LyricsAiProvider.groq => Icons.bolt_outlined,

@@ -28,8 +28,9 @@ void main() {
   });
 
   test('shows nothing for unsynced lyrics', () {
-    final song = lyrics(const [LyricLine(time: second, text: 'Words')],
-        synced: false);
+    final song = lyrics(const [
+      LyricLine(time: second, text: 'Words'),
+    ], synced: false);
     expect(SessionLyricsService.lineAt(song, second * 2), isNull);
   });
 }

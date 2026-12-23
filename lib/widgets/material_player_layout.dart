@@ -137,6 +137,9 @@ class MaterialPlayerLayout extends StatelessWidget {
                         child: Consumer(
                           builder: (context, ref, _) => PlayerArtwork(
                             artUri: mediaItem.artUri?.toString(),
+                            trackAnimation:
+                                mediaItem.extras?['trackArtworkAnimation']
+                                    as String?,
                             colorScheme: colorScheme,
                             cacheWidth:
                                 (artSize *

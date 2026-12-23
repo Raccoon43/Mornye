@@ -22,8 +22,7 @@ void main() {
       createdAt: DateTime.utc(2026, 11, 15),
       streamOnly: true,
     );
-    final json =
-        jsonDecode(jsonEncode(item.toJson())) as Map<String, dynamic>;
+    final json = jsonDecode(jsonEncode(item.toJson())) as Map<String, dynamic>;
     expect(DownloadItem.fromJson(json).streamOnly, isTrue);
     expect(
       DownloadItem.fromJson(json..remove('streamOnly')).streamOnly,

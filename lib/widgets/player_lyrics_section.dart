@@ -11,12 +11,15 @@ import 'package:mornye/providers/song_lyrics_offset_provider.dart';
 import 'package:mornye/services/lyrics_ai_client.dart';
 import 'package:mornye/services/lyrics_transcription.dart';
 import 'package:mornye/theme/mornye_theme.dart';
+import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/utils/lyrics_parser.dart';
 import 'package:mornye/utils/playback_seek_preview.dart';
 import 'package:mornye/utils/text_direction.dart';
 import 'package:mornye/widgets/app_icon.dart';
 import 'package:mornye/widgets/app_loading_indicator.dart';
 import 'package:mornye/widgets/app_snack_bar.dart';
+import 'package:mornye/widgets/desktop/desktop_push_button.dart'
+    show DesktopPushButtonScope;
 import 'package:mornye/widgets/expressive_button.dart';
 import 'package:mornye/widgets/lyrics_editor_sheet.dart';
 import 'package:mornye/widgets/lyrics_options_activity.dart';
@@ -220,7 +223,108 @@ class PlayerLyricsSection extends ConsumerWidget {
     return _lyricsContent(context, visibility, lyrics);
   }
 
-  Widget _noLyrics(BuildContext context, WidgetRef ref) => Padding(
+  String _noLyricsText(BuildContext context) => metadata.instrumental
+      ? context.l10n.trackInstrumental
+      : metadata.onlineSearchFailed
+      ? context.l10n.nowPlayingLyricsSearchFailed
+      : metadata.onlineSearchMissed
+      ? context.l10n.nowPlayingNoLyricsOnline
+      : context.l10n.nowPlayingNoLyrics;
+
+  Future<void> _searchOnline(BuildContext context) async {
+    await metadata.searchOnline();
+    if (context.mounted && metadata.onlineLyricsSaveFailed) {
+      showAppSnackBar(
+        context,
+        content: Text(context.l10n.snackbarFailedToEmbedLyrics),
+      );
+    }
+  }
+
+  bool _canTranscribe(WidgetRef ref) =>
+      metadata.canTranscribe &&
+      lyricsTranscriptionEnabled(ref.read(settingsProvider));
+
+  Future<void> _transcribe(BuildContext context, WidgetRef ref) async {
+    final found = await metadata.transcribeLyrics(
+      playerLyricsTranscriber(ref, metadata.item, retry: true),
+      force: true,
+    );
+    if (!found && context.mounted) {
+      showAppSnackBar(
+        context,
+        content: Text(context.l10n.lyricsTranscribeFailed),
+      );
+    }
+  }
+
+  // A computer says it in one gray line with small capsules under it.
+  Widget _desktopNoLyrics(BuildContext context, WidgetRef ref) {
+    final search = metadata.canSearchOnline && !metadata.instrumental;
+    final write = canEditPlayerLyrics(metadata);
+    final transcribe = _canTranscribe(ref);
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            _noLyricsText(context),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+              fontSize: 13,
+              height: 16 / 13,
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (search || transcribe || write) ...[
+            const SizedBox(height: 12),
+            // The capsules take the player's colors, not the page's.
+            Theme(
+              data: Theme.of(context).copyWith(colorScheme: colorScheme),
+              child: DesktopPushButtonScope(
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (search)
+                      ExpressiveButton(
+                        tonal: true,
+                        onPressed: () => _searchOnline(context),
+                        child: Text(context.l10n.nowPlayingSearchLyricsOnline),
+                      ),
+                    if (transcribe)
+                      ExpressiveButton(
+                        key: const ValueKey('lyrics-transcribe'),
+                        tonal: true,
+                        onPressed: () => _transcribe(context, ref),
+                        child: Text(context.l10n.lyricsTranscribeAction),
+                      ),
+                    if (write)
+                      ExpressiveButton(
+                        key: const ValueKey('lyrics-write'),
+                        tonal: true,
+                        onPressed: () => openLyricsEditor(context, metadata),
+                        child: Text(context.l10n.lyricsEditWrite),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _noLyrics(BuildContext context, WidgetRef ref) =>
+      context.isMornye && isDesktopPlatform
+      ? _desktopNoLyrics(context, ref)
+      : _phoneNoLyrics(context, ref);
+
+  Widget _phoneNoLyrics(BuildContext context, WidgetRef ref) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 16),
     child: Column(
       mainAxisSize: MainAxisSize.min,
@@ -232,13 +336,7 @@ class PlayerLyricsSection extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
         Text(
-          metadata.instrumental
-              ? context.l10n.trackInstrumental
-              : metadata.onlineSearchFailed
-              ? context.l10n.nowPlayingLyricsSearchFailed
-              : metadata.onlineSearchMissed
-              ? context.l10n.nowPlayingNoLyricsOnline
-              : context.l10n.nowPlayingNoLyrics,
+          _noLyricsText(context),
           textAlign: TextAlign.center,
           style: Theme.of(
             context,
@@ -248,37 +346,17 @@ class PlayerLyricsSection extends ConsumerWidget {
           const SizedBox(height: 16),
           ExpressiveButton(
             tonal: true,
-            onPressed: () async {
-              await metadata.searchOnline();
-              if (context.mounted && metadata.onlineLyricsSaveFailed) {
-                showAppSnackBar(
-                  context,
-                  content: Text(context.l10n.snackbarFailedToEmbedLyrics),
-                );
-              }
-            },
+            onPressed: () => _searchOnline(context),
             icon: const Icon(Icons.manage_search),
             child: Text(context.l10n.nowPlayingSearchLyricsOnline),
           ),
         ],
-        if (metadata.canTranscribe &&
-            lyricsTranscriptionEnabled(ref.read(settingsProvider))) ...[
+        if (_canTranscribe(ref)) ...[
           const SizedBox(height: 8),
           ExpressiveButton(
             key: const ValueKey('lyrics-transcribe'),
             tonal: true,
-            onPressed: () async {
-              final found = await metadata.transcribeLyrics(
-                playerLyricsTranscriber(ref, metadata.item, retry: true),
-                force: true,
-              );
-              if (!found && context.mounted) {
-                showAppSnackBar(
-                  context,
-                  content: Text(context.l10n.lyricsTranscribeFailed),
-                );
-              }
-            },
+            onPressed: () => _transcribe(context, ref),
             icon: const Icon(Icons.auto_awesome),
             child: Text(context.l10n.lyricsTranscribeAction),
           ),
@@ -301,16 +379,7 @@ class PlayerLyricsSection extends ConsumerWidget {
               );
               if (picked == null || picked == current) return;
               await setTranscriptLanguage(source, picked);
-              final found = await metadata.transcribeLyrics(
-                playerLyricsTranscriber(ref, metadata.item, retry: true),
-                force: true,
-              );
-              if (!found && context.mounted) {
-                showAppSnackBar(
-                  context,
-                  content: Text(context.l10n.lyricsTranscribeFailed),
-                );
-              }
+              if (context.mounted) await _transcribe(context, ref);
             },
             icon: const Icon(Icons.record_voice_over_outlined),
             child: Text(context.l10n.lyricsTranscriptLanguage),

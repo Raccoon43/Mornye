@@ -66,16 +66,13 @@ final songMotionArtworkProvider = FutureProvider.autoDispose
       return beside ?? saved;
     });
 
-/// The mini and full player's artwork: the song's saved motion cover, else
-/// its Spotify Canvas: one saved earlier, or fetched while Spotify is
-/// connected. Both players watch this
-/// same provider so they share one decoder.
-final playerSongMotionArtworkProvider = FutureProvider.autoDispose
-    .family<MotionArtwork?, PlayerCanvasSong>((ref, song) async {
-      // A song already playing when the user connects Spotify looks again.
-      void retry() => ref.invalidateSelf();
-      spotifySyncService.connection.addListener(retry);
-      ref.onDispose(() => spotifySyncService.connection.removeListener(retry));
+/// What the phone has for a song: its saved motion cover or a Canvas saved
+/// earlier, else the Spotify id to ask for one by.
+final _savedSongMotionProvider = FutureProvider.autoDispose
+    .family<({MotionArtwork? artwork, String? spotifyId}), PlayerCanvasSong>((
+      ref,
+      song,
+    ) async {
       final saved = await ref.watch(
         songMotionArtworkProvider((
           album: song.album,
@@ -83,8 +80,12 @@ final playerSongMotionArtworkProvider = FutureProvider.autoDispose
           source: song.source,
         )).future,
       );
-      if (saved != null || !ref.mounted) return saved;
-      if (!ref.read(settingsProvider).motionArtworkEnabled) return null;
+      if (saved != null ||
+          !ref.mounted ||
+          song.source.isEmpty ||
+          !ref.read(settingsProvider).motionArtworkEnabled) {
+        return (artwork: saved, spotifyId: null);
+      }
       var id = spotifyTrackIds[song.source];
       if (id == null) {
         final remembered = (await _canvasIds())[song.source];
@@ -92,19 +93,38 @@ final playerSongMotionArtworkProvider = FutureProvider.autoDispose
           id = remembered;
         }
       }
-      if (id == null) {
+      if (id == null && ref.mounted) {
         // Songs from the library or a restored queue: the download's id.
         final item = await ref
             .read(downloadHistoryProvider.notifier)
             .getByFilePathAsync(song.source);
         if (isSpotifyTrackId(item?.spotifyId)) id = item!.spotifyId;
       }
-      final cache = await _canvasCache();
       // A Canvas saved earlier plays with no Spotify sign-in or network.
       if (id != null) {
-        final file = File('${cache.path}/$id.mp4');
-        if (await file.exists()) return MotionArtwork(file.uri.toString());
+        final file = File('${(await _canvasCache()).path}/$id.mp4');
+        if (await file.exists()) {
+          return (artwork: MotionArtwork(file.uri.toString()), spotifyId: id);
+        }
       }
+      return (artwork: null, spotifyId: id);
+    });
+
+/// The Canvas of a song with nothing saved, fetched while Spotify is
+/// connected. Takes seconds.
+final _spotifyCanvasProvider = FutureProvider.autoDispose
+    .family<MotionArtwork?, PlayerCanvasSong>((ref, song) async {
+      // A song already playing when the user connects Spotify looks again.
+      void retry() => ref.invalidateSelf();
+      spotifySyncService.connection.addListener(retry);
+      ref.onDispose(() => spotifySyncService.connection.removeListener(retry));
+      final saved = await ref.watch(_savedSongMotionProvider(song).future);
+      if (saved.artwork != null ||
+          !ref.mounted ||
+          !ref.read(settingsProvider).motionArtworkEnabled) {
+        return null;
+      }
+      var id = saved.spotifyId;
       if (!await spotifySyncService.ensureConnected() || !ref.mounted) {
         return null;
       }
@@ -113,16 +133,43 @@ final playerSongMotionArtworkProvider = FutureProvider.autoDispose
         await Future<void>.delayed(const Duration(seconds: 1));
         if (!ref.mounted) return null;
         id = await spotifySyncService.findTrackId(song.title, song.artist);
-        if (id != null) unawaited(_rememberCanvasId(song.source, id));
+        if (id != null && song.source.isNotEmpty) {
+          unawaited(_rememberCanvasId(song.source, id));
+        }
       }
       if (id == null || !ref.mounted) return null;
       // Songs skipped past quickly never ask Spotify.
       await Future<void>.delayed(const Duration(seconds: 1));
       if (!ref.mounted) return null;
-      final file = await spotifySyncService.canvasFile(id, cache);
+      final file = await spotifySyncService.canvasFile(
+        id,
+        await _canvasCache(),
+      );
+      if (file == null || !ref.mounted) return null;
       // Song rows show the motion badge for Canvases already saved.
-      if (file != null) ref.invalidate(songHasMotionArtworkProvider);
-      return file == null || !ref.mounted ? null : MotionArtwork(file);
+      ref.invalidate(songHasMotionArtworkProvider);
+      return MotionArtwork(file);
+    });
+
+/// The mini and full player's artwork: the song's saved motion cover, else
+/// its Spotify Canvas. Both players watch this same provider so they share
+/// one decoder.
+///
+/// They keep the last song's clip until this answers, so a song whose
+/// Canvas is still being fetched already answers that it has none. Looking
+/// again keeps the known answer, so the players do not rebuild for it.
+final playerSongMotionArtworkProvider = Provider.autoDispose
+    .family<AsyncValue<MotionArtwork?>, PlayerCanvasSong>((ref, song) {
+      final saved = ref.watch(_savedSongMotionProvider(song));
+      final known = saved.value;
+      if (known == null) {
+        return saved.isLoading && !saved.hasError
+            ? const AsyncLoading()
+            : const AsyncData(null);
+      }
+      return AsyncData(
+        known.artwork ?? ref.watch(_spotifyCanvasProvider(song)).value,
+      );
     });
 
 Future<Directory> _canvasCache() async =>
@@ -163,15 +210,17 @@ final carMotionArtworkSourceProvider = FutureProvider.autoDispose<String?>((
 ) async {
   final item = ref.watch(currentMediaItemProvider).value;
   if (item == null) return null;
-  final artwork = await ref.watch(
-    playerSongMotionArtworkProvider((
-      album: item.album ?? '',
-      artist: item.artist ?? '',
-      source: item.extras?['source']?.toString() ?? '',
-      title: item.title,
-    )).future,
-  );
-  return artwork?.source;
+  return ref
+      .watch(
+        playerSongMotionArtworkProvider((
+          album: item.album ?? '',
+          artist: item.artist ?? '',
+          source: item.extras?['source']?.toString() ?? '',
+          title: item.title,
+        )),
+      )
+      .value
+      ?.source;
 });
 
 Future<void> _carWrite = Future.value();
