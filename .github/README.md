@@ -47,7 +47,7 @@ A Canvas in the player, a normal cover, lyrics that follow the song, and signing
 - **Installing:** this version is signed with a different key, so it cannot be installed over the original app. Make a backup in the app, uninstall the original, then install this one and restore.
 - **Spotify features:** Canvas and playlist copying use the private interface of Spotify's web player, which Spotify does not allow for other apps. They may stop working at any time and could put your Spotify account at risk. Both stay off until you sign in.
 - **Builds:** every release here is a pre-release for Android. From build 195 on, the app finds new builds by itself. There are no iPhone or computer builds of this version.
-- **AI sign-in:** new in build 195. It passed automated tests, but nobody has tried it with a real account yet. ChatGPT can translate lyrics but not write them down from a song. OpenRouter uses its own credits.
+- **AI sign-in:** new in build 195. It passed automated tests, but nobody has tried it with a real account yet. If the page keeps loading after you sign in, close it and go back to Mornye. ChatGPT can translate lyrics but not write them down from a song. OpenRouter uses its own credits.
 - **Problems:** please do not report problems with this version to the original project.
 
 ## Everything else

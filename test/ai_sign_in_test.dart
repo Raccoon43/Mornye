@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -40,7 +42,7 @@ Future<bool> _agree(Uri page, Map<String, String> answer) async {
 }
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
   // The sign-in page answers on a real local port.
   HttpOverrides.global = null;
 
@@ -202,6 +204,92 @@ void main() {
     );
     expect(sent['code'], 'abc');
     expect(sent['code_verifier'], isNotEmpty);
+  });
+
+  // Android 15 and newer cut the internet of an app that a browser covers.
+  group('a browser that covers the app', () {
+    late bool online;
+    late int sent;
+    http.Response send(http.Response Function() answer) {
+      sent++;
+      if (!online) throw http.ClientException('Failed host lookup');
+      return answer();
+    }
+
+    /// What Android's side sends; Flutter adds the states in between.
+    Future<void> become(AppLifecycleState state) =>
+        binding.defaultBinaryMessenger.handlePlatformMessage(
+          SystemChannels.lifecycle.name,
+          SystemChannels.lifecycle.codec.encodeMessage('$state'),
+          (_) {},
+        );
+
+    setUp(() {
+      online = false;
+      sent = 0;
+    });
+    tearDown(() => become(AppLifecycleState.resumed));
+
+    Future<bool> cover(Uri page, Map<String, String> answer) async {
+      await become(AppLifecycleState.paused);
+      return _agree(page, answer);
+    }
+
+    /// Comes back to the app, whose network follows a moment later.
+    Future<void> comeBack() async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(sent, 0, reason: 'nothing can leave while the app is covered');
+      await become(AppLifecycleState.resumed);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(sent, 1);
+      online = true;
+    }
+
+    test('does not break signing in to ChatGPT', () async {
+      late Uri page;
+      reply = (_) => send(() => tokens(page.queryParameters['nonce']!));
+      final chatGpt = account();
+      final signIn = chatGpt.signIn(
+        open: (uri) {
+          page = uri;
+          return cover(uri, {'code': 'c0de', 'client_id': 'oaiapp_1'});
+        },
+      );
+      await Future.wait([signIn, comeBack()]);
+      expect(sent, 2);
+      expect(await chatGpt.label(), 'me@example.com');
+    });
+
+    test('does not break signing in to OpenRouter', () async {
+      final key = signInToOpenRouter(
+        client: MockClient(
+          (_) async =>
+              send(() => http.Response('{"key":"sk-or-v1-test"}', 200)),
+        ),
+        open: (uri) => cover(uri, {'code': 'abc'}),
+      );
+      await Future.wait([key, comeBack()]);
+      expect(sent, 2);
+      expect(await key, 'sk-or-v1-test');
+    });
+
+    test('says so when the network stays away', () async {
+      reply = (_) => send(() => http.Response('', 500));
+      await expectLater(
+        account().signIn(
+          open: (uri) => _agree(uri, {'code': 'c', 'client_id': 'oaiapp_1'}),
+        ),
+        throwsA(
+          isA<LyricsAiException>().having(
+            (e) => e.kind,
+            'kind',
+            LyricsAiErrorKind.network,
+          ),
+        ),
+      );
+      expect(sent, 4);
+      expect(saved, isEmpty);
+    });
   });
 
   group('lyrics with a ChatGPT plan', () {

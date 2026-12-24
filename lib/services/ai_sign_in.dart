@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:mornye/services/lyrics_ai_client.dart';
@@ -77,7 +78,7 @@ Future<Map<String, String>> _browserSignIn({
   required Future<bool> Function(Uri uri) open,
   Future<void>? cancelled,
   int port = 0,
-  Duration timeout = const Duration(minutes: 5),
+  Duration timeout = const Duration(minutes: 15),
 }) async {
   HttpServer server;
   try {
@@ -129,6 +130,41 @@ const _returnPage =
     '<body style="font:18px system-ui;text-align:center;padding:20vh 24px">'
     '<p><b>Done.</b></p><p>Close this page to go back to Mornye.</p>';
 
+/// Sends the request that ends a browser sign-in, once the app is in view.
+///
+/// Android 15 and newer cut the internet of an app that a browser covers; only
+/// this device's own pages stay within reach. The network can take a moment to
+/// come back, so a request that could not leave is sent again.
+Future<http.Response> _finishSignIn(
+  Future<http.Response> Function() send,
+) async {
+  for (var tries = 1; ; tries++) {
+    await _appInView();
+    try {
+      return await send();
+    } on http.ClientException {
+      if (tries == 4) rethrow;
+    }
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }
+}
+
+Future<void> _appInView() async {
+  switch (WidgetsBinding.instance.lifecycleState) {
+    case null || AppLifecycleState.resumed || AppLifecycleState.inactive:
+      return;
+    case _:
+      final shown = Completer<void>();
+      final listener = AppLifecycleListener(
+        onShow: () {
+          if (!shown.isCompleted) shown.complete();
+        },
+      );
+      await shown.future;
+      listener.dispose();
+  }
+}
+
 /// Signs in to OpenRouter and returns the key it makes for this app, so the
 /// user never sees one.
 Future<String> signInToOpenRouter({
@@ -157,17 +193,19 @@ Future<String> signInToOpenRouter({
   final sender = client ?? http.Client();
   final http.Response response;
   try {
-    response = await sender
-        .post(
-          Uri.https('openrouter.ai', '/api/v1/auth/keys'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'code': code,
-            'code_verifier': verifier,
-            'code_challenge_method': 'S256',
-          }),
-        )
-        .timeout(const Duration(seconds: 30));
+    response = await _finishSignIn(
+      () => sender
+          .post(
+            Uri.https('openrouter.ai', '/api/v1/auth/keys'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'code': code,
+              'code_verifier': verifier,
+              'code_challenge_method': 'S256',
+            }),
+          )
+          .timeout(const Duration(seconds: 30)),
+    );
   } on Exception catch (error) {
     _log.w('OpenRouter sign-in failed: ${error.runtimeType}');
     throw const AiSignInException(AiSignInProblem.failed);
@@ -321,7 +359,7 @@ class ChatGptAccount {
       'code_verifier': verifier,
       'redirect_uri': callbackUrl,
       'resource': _resource,
-    });
+    }, endsSignIn: true);
     final claims = _claims(body?['id_token']);
     if (status != 200 ||
         body?['access_token'] is! String ||
@@ -432,18 +470,20 @@ class ChatGptAccount {
   }
 
   Future<({int status, Map<String, Object?>? body})> _post(
-    Map<String, String> fields,
-  ) async {
+    Map<String, String> fields, {
+    bool endsSignIn = false,
+  }) async {
+    Future<http.Response> send() => _client
+        .post(Uri.https(_authority, _tokenPath), body: fields)
+        .timeout(const Duration(seconds: 30));
     try {
-      final response = await _client
-          .post(Uri.https(_authority, _tokenPath), body: fields)
-          .timeout(const Duration(seconds: 30));
+      final response = await (endsSignIn ? _finishSignIn(send) : send());
       return (status: response.statusCode, body: _json(response.body));
     } on TimeoutException {
       throw const LyricsAiException(LyricsAiErrorKind.timeout);
     } on http.ClientException {
       throw const LyricsAiException(LyricsAiErrorKind.network);
-    } on SocketException {
+    } on IOException {
       throw const LyricsAiException(LyricsAiErrorKind.network);
     }
   }
