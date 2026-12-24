@@ -4,6 +4,14 @@ An unofficial Android version of [Mornye](https://github.com/mornyeapp/Mornye), 
 
 **[Download the latest build](https://github.com/Raccoon43/Mornye/releases)** for arm64 phones with Android 7 or newer. It is based on Mornye 5.5.5.
 
+<p align="center">
+  <img src="pictures/canvas.png" width="30%" alt="A song's Canvas filling the player">
+  <img src="pictures/player.png" width="30%" alt="The player with a song's cover">
+  <img src="pictures/lyrics.png" width="30%" alt="Lyrics that follow the song">
+</p>
+
+A Canvas in the player, a normal cover, and lyrics that follow the song. The song shown is made up; a real Canvas is a moving video.
+
 ## What this version adds
 
 ### Android Auto
