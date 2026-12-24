@@ -5,12 +5,13 @@ An unofficial Android version of [Mornye](https://github.com/mornyeapp/Mornye), 
 **[Download the latest build](https://github.com/Raccoon43/Mornye/releases)** for arm64 phones with Android 7 or newer. It is based on Mornye 5.5.5.
 
 <p align="center">
-  <img src="pictures/canvas.png" width="30%" alt="A song's Canvas filling the player">
-  <img src="pictures/player.png" width="30%" alt="The player with a song's cover">
-  <img src="pictures/lyrics.png" width="30%" alt="Lyrics that follow the song">
+  <img src="pictures/canvas.png" width="23%" alt="A song's Canvas filling the player">
+  <img src="pictures/player.png" width="23%" alt="The player with a song's cover">
+  <img src="pictures/lyrics.png" width="23%" alt="Lyrics that follow the song">
+  <img src="pictures/ai.png" width="23%" alt="The AI Translation page with a Continue with ChatGPT row">
 </p>
 
-A Canvas in the player, a normal cover, and lyrics that follow the song. The song shown is made up; a real Canvas is a moving video.
+A Canvas in the player, a normal cover, lyrics that follow the song, and signing in to ChatGPT for AI lyrics. The song shown is made up; a real Canvas is a moving video.
 
 ## What this version adds
 
@@ -22,13 +23,15 @@ A Canvas in the player, a normal cover, and lyrics that follow the song. The son
 ### Spotify Canvas
 - Shows a song's Spotify Canvas as its moving cover, in the full player and the mini player
 - Finds the Canvas of songs from other sources by title and artist
-- Keeps each Canvas on the phone, so it plays again without a connection
+- Keeps Canvases on the phone, so they play again without a connection. Together they stay under 300 MB; the oldest go first
+- Can wait for Wi-Fi before it downloads a Canvas
 
 ### Streaming
 - **Play now** plays a song from search without adding it to your library
-- **Save stream** keeps the song you are streaming
+- **Save stream** keeps the song you are streaming, without downloading it twice
 
 ### Lyrics
+- Translates lyrics with your ChatGPT Plus or Pro plan, or with Claude, Gemini and others through OpenRouter. You sign in, so there is no API key to copy
 - Writes down the words of songs that have no lyrics, using AI
 - Times plain lyrics to the music, word by word
 - Adds Groq to the AI providers
@@ -43,7 +46,8 @@ A Canvas in the player, a normal cover, and lyrics that follow the song. The son
 
 - **Installing:** this version is signed with a different key, so it cannot be installed over the original app. Make a backup in the app, uninstall the original, then install this one and restore.
 - **Spotify features:** Canvas and playlist copying use the private interface of Spotify's web player, which Spotify does not allow for other apps. They may stop working at any time and could put your Spotify account at risk. Both stay off until you sign in.
-- **Builds:** every release here is a pre-release for Android. There are no iPhone or computer builds of this version.
+- **Builds:** every release here is a pre-release for Android. From build 195 on, the app finds new builds by itself. There are no iPhone or computer builds of this version.
+- **AI sign-in:** new in build 195. It passed automated tests, but nobody has tried it with a real account yet. ChatGPT can translate lyrics but not write them down from a song. OpenRouter uses its own credits.
 - **Problems:** please do not report problems with this version to the original project.
 
 ## Everything else
