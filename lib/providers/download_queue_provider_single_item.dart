@@ -83,6 +83,35 @@ extension _SingleItemDownload on DownloadQueueNotifier {
 Future<Directory> _streamCacheDirectory() async =>
     Directory(p.join((await getTemporaryDirectory()).path, 'stream_cache'));
 
+/// Copies [stream] to [fileName] in [directory] and returns what its download
+/// reported, now about the copy. Null when the stream is gone or a file of
+/// that name exists: a download knows what to do about that one.
+@visibleForTesting
+Future<DownloadResult?> reuseFinishedStream(
+  FinishedStream stream, {
+  required String directory,
+  required String fileName,
+  required bool deferredSafPublish,
+}) async {
+  final source = File(stream.path);
+  final target = File(p.join(directory, fileName));
+  // A leftover of an interrupted save is this app's own temporary copy.
+  if (!await source.exists() ||
+      (!deferredSafPublish && await target.exists())) {
+    return null;
+  }
+  await target.parent.create(recursive: true);
+  await source.copy(target.path);
+  return DownloadResult.fromMap({
+    ...stream.result,
+    'success': true,
+    'already_exists': false,
+    'file_path': target.path,
+    'file_name': fileName,
+    'saf_deferred_publish': deferredSafPublish,
+  });
+}
+
 /// Deletes every cached play-now file except [keep].
 @visibleForTesting
 Future<void> clearStreamCache(Directory dir, {required String keep}) async {
@@ -153,6 +182,9 @@ class _DownloadRun {
   bool get isNetworkDownload => item.networkDownloadFolder.isNotEmpty;
   String networkRelativeDir = '';
   String? fakeHiResOriginalPath;
+
+  /// The file is a copy of a finished stream, not a new download.
+  bool reusedStream = false;
 
   Future<void> _run() async {
     final normalizedService = n._availableQueuedService(item.service);
@@ -605,7 +637,37 @@ class _DownloadRun {
     );
   }
 
+  /// Puts the song's streamed file where its download would have landed.
+  /// False downloads it after all: another stream may have replaced it.
+  Future<bool> _reuseStream(FinishedStream stream) async {
+    try {
+      final reused = await reuseFinishedStream(
+        stream,
+        directory: effectiveSafMode
+            ? p.join((await getTemporaryDirectory()).path, 'stream_save')
+            : effectiveOutputDir,
+        fileName: await n._buildOutputFileNameForItem(
+          item,
+          trackToDownload,
+          filenameFormat: effectiveFilenameFormat,
+          quality: quality,
+          outputExt: p.extension(stream.path),
+        ),
+        deferredSafPublish: effectiveSafMode,
+      );
+      if (reused == null) return false;
+      result = reused;
+      reusedStream = true;
+      return true;
+    } catch (error) {
+      _log.w('Could not reuse the streamed file: $error');
+      return false;
+    }
+  }
+
   Future<bool> _downloadAndMaybeFallback() async {
+    final stream = n._finishedStreams.remove(item.id);
+    if (stream != null && await _reuseStream(stream)) return true;
     result = await _invokeDownload(
       useSaf: effectiveSafMode,
       outputDir: effectiveOutputDir,
@@ -730,12 +792,15 @@ class _DownloadRun {
       result,
       resolvedAlbumArtist,
     );
-    if (!await _decryptIfNeeded()) {
-      return false;
+    // A finished stream went through both when it was fetched.
+    if (!reusedStream) {
+      if (!await _decryptIfNeeded()) {
+        return false;
+      }
+      stageCompleted('decrypt');
+      await _applyFormatHandling(actualService);
+      stageCompleted('format and metadata');
     }
-    stageCompleted('decrypt');
-    await _applyFormatHandling(actualService);
-    stageCompleted('format and metadata');
 
     final originalHiResPath = fakeHiResOriginalPath;
     if (originalHiResPath != null &&
@@ -1671,9 +1736,12 @@ class _DownloadRun {
     n.removeItem(item.id);
     if (path == null) return;
     await clearStreamCache(await _streamCacheDirectory(), keep: path);
-    n.ref
-        .read(lastStreamProvider.notifier)
-        .played(path, item.track, item.service);
+    n.ref.read(lastStreamProvider.notifier).played(
+      path,
+      item.track,
+      item.service,
+      {...result},
+    );
     await n.ref
         .read(playbackProvider.notifier)
         .playLocalPath(

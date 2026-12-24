@@ -696,6 +696,9 @@ class AppSettings {
   /// found for it.
   final bool lyricsAutoTranscribe;
 
+  /// Fetch Spotify Canvas videos on Wi-Fi only.
+  final bool canvasWifiOnly;
+
   /// Ask the translation for a romanization of the lines written outside
   /// the Latin alphabet that offline romanization cannot give, while
   /// [lyricsRomanize] is on.
@@ -952,6 +955,7 @@ class AppSettings {
     this.lyricsAiInstruction = '',
     this.lyricsAutoTranslate = false,
     this.lyricsAutoTranscribe = false,
+    this.canvasWifiOnly = false,
     this.lyricsAiRomanize = true,
     this.lyricsRomanize = true,
     this.lyricsRomanizedMainLine = false,
@@ -1202,6 +1206,7 @@ class AppSettings {
     String? lyricsAiInstruction,
     bool? lyricsAutoTranslate,
     bool? lyricsAutoTranscribe,
+    bool? canvasWifiOnly,
     bool? lyricsAiRomanize,
     bool? lyricsRomanize,
     bool? lyricsRomanizedMainLine,
@@ -1484,6 +1489,7 @@ class AppSettings {
       lyricsAiInstruction: lyricsAiInstruction ?? this.lyricsAiInstruction,
       lyricsAutoTranslate: lyricsAutoTranslate ?? this.lyricsAutoTranslate,
       lyricsAutoTranscribe: lyricsAutoTranscribe ?? this.lyricsAutoTranscribe,
+      canvasWifiOnly: canvasWifiOnly ?? this.canvasWifiOnly,
       lyricsAiRomanize: lyricsAiRomanize ?? this.lyricsAiRomanize,
       lyricsRomanize: lyricsRomanize ?? this.lyricsRomanize,
       lyricsRomanizedMainLine:

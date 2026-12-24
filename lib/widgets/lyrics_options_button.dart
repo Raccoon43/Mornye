@@ -50,6 +50,8 @@ String lyricsAiErrorMessage(AppLocalizations l10n, LyricsAiErrorKind kind) =>
       LyricsAiErrorKind.badResponse => l10n.lyricsAiErrorBadResponse,
       LyricsAiErrorKind.service => l10n.lyricsAiErrorService,
       LyricsAiErrorKind.noLyrics => l10n.lyricsAiErrorNoLyrics,
+      LyricsAiErrorKind.signedOut => l10n.lyricsAiErrorSignedOut,
+      LyricsAiErrorKind.planRequired => l10n.lyricsAiErrorPlanRequired,
     };
 
 String lyricsAiProviderName(AppLocalizations l10n, LyricsAiProvider provider) =>

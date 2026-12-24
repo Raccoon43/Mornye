@@ -60,7 +60,9 @@ void main() {
             sourceContext = (parts.first as Map)['text'] as String;
             requested = (parts.last as Map)['text'] as String;
           } else {
-            final messages = request.body['messages'] as List;
+            // A ChatGPT plan takes responses, which name it input.
+            final messages =
+                (request.body['messages'] ?? request.body['input']) as List;
             final users = messages.cast<Map<Object?, Object?>>().where(
               (message) => message['role'] == 'user',
             );

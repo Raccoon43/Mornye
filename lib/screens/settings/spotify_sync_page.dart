@@ -6,6 +6,7 @@ import 'package:mornye/controllers/clickable_metadata.dart';
 import 'package:mornye/l10n/l10n.dart';
 import 'package:mornye/providers/library_collections_provider.dart';
 import 'package:mornye/screens/settings/spotify_web_login_page.dart';
+import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/services/spotify_sync_service.dart';
 import 'package:mornye/widgets/app_loading_indicator.dart';
 import 'package:mornye/widgets/app_sliver_header.dart';
@@ -168,6 +169,17 @@ class _SpotifySyncPageState extends ConsumerState<SpotifySyncPage> {
                     trailing: _busy ? spinner : null,
                     onTap: _busy ? null : _connect,
                   ),
+                SettingsSwitchItem(
+                  icon: Icons.wifi_rounded,
+                  title: l10n.spotifyCanvasWifiOnly,
+                  subtitle: l10n.spotifyCanvasWifiOnlySubtitle,
+                  value: ref.watch(
+                    settingsProvider.select((s) => s.canvasWifiOnly),
+                  ),
+                  onChanged: ref
+                      .read(settingsProvider.notifier)
+                      .setCanvasWifiOnly,
+                ),
               ],
             ),
           ),

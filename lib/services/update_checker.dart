@@ -212,7 +212,7 @@ class UpdateInfo {
 
 class UpdateChecker {
   final http.Client? _client;
-  final String _installedVersion;
+  late final String _installedVersion;
   final UpdateHost _host;
   final List<String>? _supportedAbis;
 
@@ -220,12 +220,11 @@ class UpdateChecker {
   /// tests: true for Android, false for a platform without updates.
   UpdateChecker({
     http.Client? client,
-    String installedVersion = AppInfo.version,
+    String? installedVersion,
     bool? isAndroid,
     List<String>? supportedAbis,
     UpdateHost? host,
   }) : _client = client,
-       _installedVersion = installedVersion,
        _host =
            host ??
            switch (isAndroid) {
@@ -233,13 +232,22 @@ class UpdateChecker {
              false => UpdateHost.unsupported,
              null => UpdateHost.current(),
            },
-       _supportedAbis = supportedAbis;
+       _supportedAbis = supportedAbis {
+    _installedVersion =
+        installedVersion ??
+        (_host.os == UpdateHost.android.os
+            ? '${AppInfo.version}-${AppInfo.buildNumber}'
+            : AppInfo.version);
+  }
 
-  /// Android updates come from the main repository; desktop packages are
-  /// released in their own.
+  /// Android updates come from this fork; desktop packages are released in
+  /// their own repository.
   String get _releaseRepo => _host.os == UpdateHost.android.os
-      ? AppInfo.githubRepo
+      ? AppInfo.androidUpdateRepo
       : AppInfo.desktopGithubRepo;
+
+  /// This fork's builds: `v5.5.5-194`, each published as a pre-release.
+  static final _buildTag = RegExp(r'^v\d+\.\d+\.\d+-\d+$');
 
   /// Installed versions this many stable releases (or more) behind must
   /// update before continuing to use the app.
@@ -349,8 +357,12 @@ class UpdateChecker {
         return null;
       }
 
-      Map<String, dynamic>? releaseData;
-      if (channel == 'preview') {
+      Map<String, dynamic>? releaseData = releases
+          .where((r) => _buildTag.hasMatch(r['tag_name'] as String? ?? ''))
+          .firstOrNull;
+      if (releaseData != null) {
+        // Every build is offered, on both channels.
+      } else if (channel == 'preview') {
         releaseData = releases.first;
       } else {
         for (final release in releases) {
@@ -478,6 +490,13 @@ class UpdateChecker {
       final currentHasSuffix = current.contains('-');
 
       if (!latestHasSuffix && currentHasSuffix) return true;
+
+      // The same version built again: 5.5.5-195 follows 5.5.5-194.
+      final latestBuild = int.tryParse(latest.split('-').last);
+      final currentBuild = int.tryParse(current.split('-').last);
+      if (latestHasSuffix && latestBuild != null && currentBuild != null) {
+        return latestBuild > currentBuild;
+      }
 
       return false;
     } catch (e) {

@@ -296,17 +296,11 @@ class MornyeApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Keeps the equalizer loaded for the app's lifetime without rebuilding.
     ref.listen(equalizerProvider, (_, _) {});
-    // Android Auto's Canvas screen plays the song's motion cover while
-    // parked; a song still loading or failing hands it nothing.
     if (defaultTargetPlatform == TargetPlatform.android) {
       // Signs back in to Spotify from the login WebView's saved cookies.
       spotifySyncService.quietLogin ??= quietSpotifyLogin;
-      ref.listen(
-        carMotionArtworkSourceProvider,
-        (_, next) => writeCarMotionArtwork(
-          next.isLoading || next.hasError ? null : next.value,
-        ),
-      );
+      // Keeps Android Auto's Canvas screen on the playing song.
+      ref.listen(carCanvasProvider, (_, _) {});
     }
     // The status bar follows its setting from the first frame on.
     AppStatusBar.setAlwaysHidden(ref.read(settingsProvider).hideStatusBar);

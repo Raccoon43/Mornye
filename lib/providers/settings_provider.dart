@@ -1117,6 +1117,9 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setLyricsAutoTranscribe(bool enabled) =>
       _commit(state.copyWith(lyricsAutoTranscribe: enabled));
 
+  void setCanvasWifiOnly(bool enabled) =>
+      _commit(state.copyWith(canvasWifiOnly: enabled));
+
   void setLyricsAiRomanize(bool enabled) =>
       _commit(state.copyWith(lyricsAiRomanize: enabled));
 

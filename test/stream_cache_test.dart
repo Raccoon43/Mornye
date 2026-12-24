@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mornye/models/download_item.dart';
+import 'package:mornye/models/download_result.dart';
 import 'package:mornye/models/track.dart';
 import 'package:mornye/providers/download_queue_provider.dart';
 import 'package:path/path.dart' as p;
@@ -40,5 +41,43 @@ void main() {
 
     expect(old.existsSync(), isFalse);
     expect(playing.existsSync(), isTrue);
+  });
+
+  test('saving a stream copies its file and keeps what it reported', () async {
+    final dir = await Directory.systemTemp.createTemp('stream_save');
+    addTearDown(() => dir.delete(recursive: true));
+    final played = File(p.join(dir.path, 'cache', 'x.flac'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('song');
+    final stream = (
+      path: played.path,
+      result: <String, dynamic>{'service': 'tidal', 'file_name': 'x.flac'},
+    );
+    Future<DownloadResult?> save(String name, {bool saf = false}) =>
+        reuseFinishedStream(
+          stream,
+          directory: p.join(dir.path, 'Music'),
+          fileName: name,
+          deferredSafPublish: saf,
+        );
+
+    final saved = await save('Artist - Song.flac');
+    expect(saved?.success, isTrue);
+    expect(saved?.service, 'tidal');
+    expect(saved?.fileName, 'Artist - Song.flac');
+    expect(File(saved!.filePath!).readAsStringSync(), 'song');
+    // It keeps playing from the cache.
+    expect(played.existsSync(), isTrue);
+
+    // The download decides about a file that is already there.
+    expect(await save('Artist - Song.flac'), isNull);
+    // A chosen folder gets it from a temporary copy instead.
+    expect(
+      (await save('Artist - Song.flac', saf: true))?.deferredSafPublish,
+      isTrue,
+    );
+
+    played.deleteSync();
+    expect(await save('Other.flac'), isNull);
   });
 }

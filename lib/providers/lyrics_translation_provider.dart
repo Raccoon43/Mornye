@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:mornye/models/settings.dart';
 import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/services/ai_sign_in.dart';
 import 'package:mornye/services/lyrics_ai_client.dart';
 import 'package:mornye/services/lyrics_language_guess.dart';
 import 'package:mornye/services/lyrics_romanization.dart';
@@ -100,8 +101,11 @@ final lyricsAiHttpClientProvider = Provider<http.Client Function()>(
 
 /// The saved key of a provider id, or an empty string.
 final lyricsAiKeyProvider = FutureProvider.family<String, String>(
-  (ref, provider) async =>
-      (await ref.watch(lyricsAiKeyStoreProvider).read(provider))?.trim() ?? '',
+  (ref, provider) async => provider == LyricsAiProvider.chatGpt.id
+      // The account's name, which only says that someone is signed in.
+      ? await chatGptAccount.label()
+      : (await ref.watch(lyricsAiKeyStoreProvider).read(provider))?.trim() ??
+            '',
 );
 
 /// The model a request uses: the chosen one or the provider's default.

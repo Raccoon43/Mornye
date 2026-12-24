@@ -201,7 +201,10 @@ extension _DownloadQueueNativeWorker on DownloadQueueNotifier {
     // Do not let the worker publish a local history row or completion early.
     // Play-now items stay out of the library, which the worker always updates.
     if (state.items.any(
-      (item) => item.networkDownloadFolder.isNotEmpty || item.streamOnly,
+      (item) =>
+          item.networkDownloadFolder.isNotEmpty ||
+          item.streamOnly ||
+          _finishedStreams.containsKey(item.id),
     )) {
       return false;
     }

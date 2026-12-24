@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +11,7 @@ import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/services/motion_artwork_folder.dart';
 import 'package:mornye/services/motion_artwork_store.dart';
+import 'package:mornye/services/network_stream_quality.dart';
 import 'package:mornye/services/playable_media.dart';
 import 'package:mornye/services/spotify_sync_service.dart';
 import 'package:mornye/utils/logger.dart';
@@ -104,6 +106,7 @@ final _savedSongMotionProvider = FutureProvider.autoDispose
       if (id != null) {
         final file = File('${(await _canvasCache()).path}/$id.mp4');
         if (await file.exists()) {
+          unawaited(_playedNow(file));
           return (artwork: MotionArtwork(file.uri.toString()), spotifyId: id);
         }
       }
@@ -114,18 +117,27 @@ final _savedSongMotionProvider = FutureProvider.autoDispose
 /// connected. Takes seconds.
 final _spotifyCanvasProvider = FutureProvider.autoDispose
     .family<MotionArtwork?, PlayerCanvasSong>((ref, song) async {
-      // A song already playing when the user connects Spotify looks again.
-      void retry() => ref.invalidateSelf();
-      spotifySyncService.connection.addListener(retry);
-      ref.onDispose(() => spotifySyncService.connection.removeListener(retry));
       final saved = await ref.watch(_savedSongMotionProvider(song).future);
       if (saved.artwork != null ||
           !ref.mounted ||
           !ref.read(settingsProvider).motionArtworkEnabled) {
         return null;
       }
+      final wifiOnly = ref.watch(
+        settingsProvider.select((s) => s.canvasWifiOnly),
+      );
+      if (wifiOnly && await onMobileData()) return null;
+      if (!ref.mounted) return null;
       var id = saved.spotifyId;
-      if (!await spotifySyncService.ensureConnected() || !ref.mounted) {
+      final connected = await spotifySyncService.ensureConnected();
+      if (!ref.mounted) return null;
+      if (!connected) {
+        // A song already playing when the user connects Spotify looks again.
+        void retry() => ref.invalidateSelf();
+        spotifySyncService.connection.addListener(retry);
+        ref.onDispose(
+          () => spotifySyncService.connection.removeListener(retry),
+        );
         return null;
       }
       // Songs downloaded from other sources: Spotify search by title.
@@ -141,11 +153,11 @@ final _spotifyCanvasProvider = FutureProvider.autoDispose
       // Songs skipped past quickly never ask Spotify.
       await Future<void>.delayed(const Duration(seconds: 1));
       if (!ref.mounted) return null;
-      final file = await spotifySyncService.canvasFile(
-        id,
-        await _canvasCache(),
-      );
-      if (file == null || !ref.mounted) return null;
+      final cache = await _canvasCache();
+      final file = await spotifySyncService.canvasFile(id, cache);
+      if (file == null) return null;
+      unawaited(trimCanvasCache(cache));
+      if (!ref.mounted) return null;
       // Song rows show the motion badge for Canvases already saved.
       ref.invalidate(songHasMotionArtworkProvider);
       return MotionArtwork(file);
@@ -171,6 +183,48 @@ final playerSongMotionArtworkProvider = Provider.autoDispose
         known.artwork ?? ref.watch(_spotifyCanvasProvider(song)).value,
       );
     });
+
+/// The up-next song's artwork, readied while the current song plays so a
+/// skip shows it at once. Its Canvas is fetched early on Wi-Fi only: a song
+/// that is then skipped must not cost mobile data.
+final nextSongMotionArtworkProvider = FutureProvider.autoDispose
+    .family<MotionArtwork?, PlayerCanvasSong>((ref, song) async {
+      final saved = await ref.watch(_savedSongMotionProvider(song).future);
+      if (saved.artwork != null || !ref.mounted) return saved.artwork;
+      if (await onMobileData() || !ref.mounted) return null;
+      return ref.watch(_spotifyCanvasProvider(song).future);
+    });
+
+Future<void> _playedNow(File canvas) async {
+  try {
+    await canvas.setLastModified(DateTime.now());
+  } on FileSystemException {
+    // Only the order Canvases are trimmed in depends on it.
+  }
+}
+
+/// Deletes the Canvases played longest ago once all of them take more than
+/// [maxBytes].
+@visibleForTesting
+Future<void> trimCanvasCache(
+  Directory cache, {
+  int maxBytes = 300 << 20,
+}) async {
+  try {
+    final clips = <(File, FileStat)>[
+      await for (final entry in cache.list())
+        if (entry is File && entry.path.endsWith('.mp4'))
+          (entry, await entry.stat()),
+    ]..sort((a, b) => b.$2.modified.compareTo(a.$2.modified));
+    var total = 0;
+    for (final (file, stat) in clips) {
+      total += stat.size;
+      if (total > maxBytes) await file.delete();
+    }
+  } on FileSystemException catch (error) {
+    AppLogger('CanvasCache').w('Trim failed: $error');
+  }
+}
 
 Future<Directory> _canvasCache() async =>
     Directory('${(await getTemporaryDirectory()).path}/spotify_canvas');
@@ -203,25 +257,105 @@ Future<void> _rememberCanvasId(String source, String id) async {
   );
 }
 
-/// The motion artwork Android Auto's parked-only Canvas screen plays: the
-/// current song's, looked up even while the player screens are not built.
-final carMotionArtworkSourceProvider = FutureProvider.autoDispose<String?>((
-  ref,
-) async {
-  final item = ref.watch(currentMediaItemProvider).value;
-  if (item == null) return null;
-  return ref
-      .watch(
-        playerSongMotionArtworkProvider((
-          album: item.album ?? '',
-          artist: item.artist ?? '',
-          source: item.extras?['source']?.toString() ?? '',
-          title: item.title,
-        )),
-      )
-      .value
-      ?.source;
+/// Keeps Android Auto's parked-only Canvas screen on the playing song while
+/// that screen is open.
+///
+/// Riverpod refreshes providers with the app's frames, and those stop while
+/// the phone is locked or shows another app, as on most drives. So this
+/// listens to the player itself and awaits the lookup.
+final carCanvasProvider = Provider<void>((ref) {
+  PlayerCanvasSong? playing;
+  ProviderSubscription<Object?>? held;
+  var turn = 0;
+  var looking = false;
+
+  Future<void> show() async {
+    final mine = ++turn;
+    looking = false;
+    held?.close();
+    held = null;
+    if (!await _carCanvasOpen() || mine != turn) return;
+    // Nothing while looking, so the last song's clip stops.
+    writeCarMotionArtwork(null);
+    final song = playing;
+    if (song == null) return;
+    held = ref.listen(_songMotionProvider(song), (_, _) {});
+    looking = true;
+    try {
+      final artwork = await ref.read(_songMotionProvider(song).future);
+      if (mine == turn) writeCarMotionArtwork(artwork?.source);
+    } catch (error) {
+      if (mine == turn) AppLogger('CarCanvas').w('Lookup failed: $error');
+    } finally {
+      if (mine == turn) looking = false;
+    }
+  }
+
+  final songs = ref.watch(musicPlayerRuntimeProvider).mediaItemEvents().listen((
+    item,
+  ) {
+    final song = item == null
+        ? null
+        : (
+            album: item.album ?? '',
+            artist: item.artist ?? '',
+            source: item.extras?['source']?.toString() ?? '',
+            title: item.title,
+          );
+    if (song == playing) return;
+    playing = song;
+    unawaited(show());
+  });
+  // The car opens or closes its screen, or the user connects Spotify.
+  StreamSubscription<Object?>? screen;
+  unawaited(() async {
+    try {
+      final dir = await _canvasCache();
+      await dir.create(recursive: true);
+      if (!ref.mounted) return;
+      screen = dir
+          .watch()
+          .where((event) => event.path.endsWith('/$_carOpenFile'))
+          .listen((_) => unawaited(show()), onError: (_) {});
+    } on FileSystemException {
+      // The next song looks for the car's screen anyway.
+    }
+  }());
+  // A lookup that signed in by itself goes on.
+  void again() {
+    if (!looking) unawaited(show());
+  }
+
+  spotifySyncService.connection.addListener(again);
+  ref.onDispose(() {
+    turn++;
+    held?.close();
+    unawaited(songs.cancel());
+    unawaited(screen?.cancel());
+    spotifySyncService.connection.removeListener(again);
+  });
 });
+
+/// [song]'s artwork once every lookup is done.
+final _songMotionProvider = FutureProvider.autoDispose
+    .family<MotionArtwork?, PlayerCanvasSong>((ref, song) async {
+      final saved = await ref.watch(_savedSongMotionProvider(song).future);
+      if (saved.artwork != null || !ref.mounted) return saved.artwork;
+      return ref.watch(_spotifyCanvasProvider(song).future);
+    });
+
+const _carOpenFile = 'car';
+
+/// CanvasCarScreen leaves its process id here while it is open, so a file
+/// left behind by a killed app does not count.
+Future<bool> _carCanvasOpen() async {
+  try {
+    final open = File('${(await _canvasCache()).path}/$_carOpenFile');
+    return (await open.readAsString()).trim() == '$pid';
+  } on FileSystemException {
+    return false;
+  }
+}
 
 Future<void> _carWrite = Future.value();
 

@@ -80,6 +80,8 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
   Uri? _warmedArtUri;
   (Uri, int)? _warmedTransition;
   Uri? _warmedNextArtUri;
+  Timer? _nextCanvasTimer;
+  ProviderSubscription<Object?>? _nextCanvas;
 
   @override
   void initState() {
@@ -95,10 +97,16 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
     );
     ref.listenManual(playQueueProvider, (_, _) => _warmNextCover());
     ref.listenManual(currentQueueIndexProvider, (_, _) => _warmNextCover());
+    ref.listenManual(
+      nextQueueItemProvider,
+      (_, next) => _fetchNextCanvas(next),
+      fireImmediately: true,
+    );
   }
 
   @override
   void dispose() {
+    _nextCanvasTimer?.cancel();
     RasterSnapshots.readiness.removeListener(_warmCurrentArtwork);
     super.dispose();
   }
@@ -143,6 +151,22 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
         cacheWidth: PlayerArtwork.transitionCacheWidth(context),
       );
     }
+  }
+
+  // Has the up-next song's Canvas here before the skip. Waits a little, so
+  // skipping through songs asks for none of them.
+  void _fetchNextCanvas(MediaItem? next) {
+    _nextCanvasTimer?.cancel();
+    _nextCanvas?.close();
+    _nextCanvas = null;
+    if (next == null || !mediaKindOf(next).isSong) return;
+    _nextCanvasTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
+      _nextCanvas = ref.listenManual(
+        nextSongMotionArtworkProvider(_motionSong(next)),
+        (_, _) {},
+      );
+    });
   }
 
   // This listener runs under the full player too, so a song changed there

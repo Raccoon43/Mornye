@@ -106,10 +106,11 @@ class _PlayerNextArtworkPrewarmerState
     }
     final artwork = ref
         .watch(
-          songMotionArtworkProvider((
+          nextSongMotionArtworkProvider((
             album: next.album ?? '',
             artist: next.artist ?? '',
             source: next.extras?['source']?.toString() ?? '',
+            title: next.title,
           )),
         )
         .value;

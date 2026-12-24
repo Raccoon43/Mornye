@@ -140,6 +140,10 @@ extension on DownloadItem {
 }
 
 class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
+  /// Streams queued to be saved, by item id. Not kept over a restart: the
+  /// song then downloads as usual.
+  final _finishedStreams = <String, FinishedStream>{};
+
   late final _queuePersistence = DownloadQueuePersistence(
     currentItems: () => state.items,
     onError: (error) => _log.e('Failed to persist queue: $error'),
@@ -760,6 +764,9 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     int? playlistPosition,
     bool streamOnly = false,
 
+    /// The song's finished stream, to save instead of downloading it again.
+    FinishedStream? finishedStream,
+
     /// Saves beside an existing file of the same name instead of skipping.
     bool keepBoth = false,
   }) {
@@ -781,6 +788,7 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
       networkDownloadFolder: streamOnly ? '' : settings.networkDownloadFolder,
       streamOnly: streamOnly,
     );
+    if (finishedStream != null) _finishedStreams[id] = finishedStream;
 
     // A newer play-now request replaces any that has not started yet, and
     // jumps ahead of queued downloads.
@@ -2107,17 +2115,27 @@ final downloadQueueLookupProvider = Provider<DownloadQueueLookup>((ref) {
 
 /// The Play now track playing from the stream cache, so the player can offer
 /// to save it to the library.
-final lastStreamProvider =
-    NotifierProvider<
-      LastStreamNotifier,
-      ({String path, Track track, String service})?
-    >(LastStreamNotifier.new);
+final lastStreamProvider = NotifierProvider<LastStreamNotifier, LastStream?>(
+  LastStreamNotifier.new,
+);
 
-class LastStreamNotifier
-    extends Notifier<({String path, Track track, String service})?> {
+typedef LastStream = ({Track track, String service, FinishedStream file});
+
+/// A streamed song's finished file and what its download reported about it.
+typedef FinishedStream = ({String path, Map<String, dynamic> result});
+
+class LastStreamNotifier extends Notifier<LastStream?> {
   @override
-  ({String path, Track track, String service})? build() => null;
+  LastStream? build() => null;
 
-  void played(String path, Track track, String service) =>
-      state = (path: path, track: track, service: service);
+  void played(
+    String path,
+    Track track,
+    String service,
+    Map<String, dynamic> result,
+  ) => state = (
+    track: track,
+    service: service,
+    file: (path: path, result: result),
+  );
 }

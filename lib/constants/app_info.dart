@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 class AppInfo {
   static const String version = '5.5.5';
-  static const String buildNumber = '183';
+  static const String buildNumber = '195';
 
   static const String gitCommit = String.fromEnvironment('GIT_COMMIT');
   static String get shortGitCommit =>
@@ -23,6 +23,10 @@ class AppInfo {
 
   static const String githubRepo = 'mornyeapp/Mornye';
   static const String githubUrl = 'https://github.com/$githubRepo';
+
+  /// Where the app looks for its next Android build. Upstream signs its own
+  /// with another key, so Android refuses them over this app.
+  static const String androidUpdateRepo = 'Raccoon43/Mornye';
 
   /// Desktop packages are published here; the source stays in [githubRepo].
   static const String desktopGithubRepo = 'mornyeapp/Mornye-Desktop';

@@ -5,11 +5,14 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:mornye/services/ai_sign_in.dart';
 import 'package:mornye/services/lyrics_translation_alignment.dart';
 import 'package:mornye/services/platform_bridge.dart';
 
-/// The services AI lyrics translation can call with the user's own key.
+/// The services AI lyrics translation can call with the user's own key or, for
+/// ChatGPT, their sign-in.
 enum LyricsAiProvider {
+  chatGpt('chatgpt'),
   openAi('openai'),
   openRouter('openrouter'),
   aimlApi('aimlapi'),
@@ -28,6 +31,7 @@ enum LyricsAiProvider {
 
   /// Product name shown in settings; brand names are not translated.
   String? get brandName => switch (this) {
+    chatGpt => 'ChatGPT',
     openAi => 'OpenAI',
     openRouter => 'OpenRouter',
     aimlApi => 'AI/ML API',
@@ -38,8 +42,10 @@ enum LyricsAiProvider {
   };
 
   /// A model that works well for short translations, or null when the user
-  /// must name one (a custom server has no known catalog).
+  /// must name one (a custom server has no known catalog). A ChatGPT plan has
+  /// its own list, which the sign-in picks from.
   String? get defaultModel => switch (this) {
+    chatGpt => null,
     openAi => 'gpt-6-luna',
     openRouter => 'google/gemini-3.5-flash-lite',
     aimlApi => 'google/gemini-3.5-flash-lite',
@@ -79,7 +85,8 @@ class LyricsAiConfig {
 
   /// The OpenAI-compatible API root, without a trailing slash.
   String get openAiBase => switch (provider) {
-    LyricsAiProvider.openAi => 'https://api.openai.com/v1',
+    LyricsAiProvider.openAi ||
+    LyricsAiProvider.chatGpt => 'https://api.openai.com/v1',
     LyricsAiProvider.openRouter => 'https://openrouter.ai/api/v1',
     LyricsAiProvider.groq => 'https://api.groq.com/openai/v1',
     LyricsAiProvider.aimlApi => 'https://api.aimlapi.com/v1',
@@ -124,6 +131,12 @@ enum LyricsAiErrorKind {
   badResponse,
   service,
   noLyrics,
+
+  /// The ChatGPT sign-in ended.
+  signedOut,
+
+  /// The ChatGPT account has no plan that covers this.
+  planRequired,
 }
 
 class LyricsAiException implements Exception {
@@ -298,6 +311,26 @@ LyricsAiRequest buildLyricsTranslationRequest(
             'Translate only the ids in the final user JSON array. Do not return '
             'additional lines from this context.';
   switch (config.provider) {
+    case LyricsAiProvider.chatGpt:
+      // A plan covers only streamed responses that are not stored, and takes
+      // no sampling or length fields.
+      return LyricsAiRequest(
+        Uri.parse('${config.openAiBase}/responses'),
+        {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ${config.apiKey}',
+        },
+        {
+          'model': config.model,
+          'instructions': systemPrompt,
+          'input': [
+            if (songContext != null) {'role': 'user', 'content': songContext},
+            {'role': 'user', 'content': user},
+          ],
+          'store': false,
+          'stream': true,
+        },
+      );
     case LyricsAiProvider.gemini:
       final major = int.tryParse(
         RegExp(r'^gemini-(\d+)').firstMatch(config.model)?.group(1) ?? '',
@@ -423,6 +456,14 @@ List<String> parseLyricsModelList(LyricsAiProvider provider, String body) {
   if (json is! Map) {
     throw const LyricsAiException(LyricsAiErrorKind.badResponse);
   }
+  if (provider == LyricsAiProvider.chatGpt) {
+    // The plan's own order, best choice first.
+    return [
+      for (final model in json['models'] as List? ?? const [])
+        if (model is Map && model['visibility'] == 'list')
+          if (model['slug'] case final String slug when slug.isNotEmpty) slug,
+    ];
+  }
   final ids = <String>{};
   if (provider == LyricsAiProvider.gemini) {
     for (final model in json['models'] as List? ?? const []) {
@@ -451,6 +492,8 @@ List<String> parseLyricsModelList(LyricsAiProvider provider, String body) {
 /// The text of a successful response, or a typed refusal/truncation.
 String extractLyricsAiText(LyricsAiProvider provider, Map<String, Object?> j) {
   switch (provider) {
+    case LyricsAiProvider.chatGpt:
+      throw const LyricsAiException(LyricsAiErrorKind.badResponse);
     case LyricsAiProvider.gemini:
       final blocked = (j['promptFeedback'] as Map?)?['blockReason'];
       if (blocked != null) {
@@ -520,6 +563,39 @@ String extractLyricsAiText(LyricsAiProvider provider, Map<String, Object?> j) {
       }
       return content?.toString() ?? '';
   }
+}
+
+/// The text of a streamed ChatGPT answer. It counts only once the stream says
+/// it is complete.
+String extractChatGptText(String events) {
+  final text = StringBuffer();
+  for (final line in const LineSplitter().convert(events)) {
+    if (!line.startsWith('data:')) continue;
+    final Object? event;
+    try {
+      event = jsonDecode(line.substring(5));
+    } on FormatException {
+      continue;
+    }
+    if (event is! Map) continue;
+    switch (event['type']) {
+      case 'response.output_text.delta':
+        text.write(event['delta'] ?? '');
+      case 'response.completed':
+        return text.toString();
+      case 'response.refusal.delta':
+        throw const LyricsAiException(LyricsAiErrorKind.refused);
+      case 'response.incomplete':
+        throw const LyricsAiException(LyricsAiErrorKind.truncated);
+      case 'response.failed' || 'error':
+        throw lyricsAiErrorForResponse(
+          LyricsAiProvider.chatGpt,
+          HttpStatus.internalServerError,
+          line,
+        );
+    }
+  }
+  throw const LyricsAiException(LyricsAiErrorKind.badResponse);
 }
 
 final _fence = RegExp(r'^```[a-zA-Z0-9_-]*\s*\n?([\s\S]*?)\n?```\s*$');
@@ -672,6 +748,18 @@ LyricsAiException lyricsAiErrorForResponse(
 }) {
   final lower = body.toLowerCase();
   final detail = 'HTTP $status';
+  if (provider == LyricsAiProvider.chatGpt) {
+    // A plan that ran out says so with its own codes, also mid-stream.
+    if (lower.contains('subscription_sharing_usage_limit_exceeded')) {
+      return LyricsAiException(LyricsAiErrorKind.quota, detail: detail);
+    }
+    if (lower.contains('subscription_sharing_user_not_eligible')) {
+      return LyricsAiException(LyricsAiErrorKind.planRequired, detail: detail);
+    }
+    if (status == 401 || lower.contains('subscription_sharing_invalid_user')) {
+      return LyricsAiException(LyricsAiErrorKind.signedOut, detail: detail);
+    }
+  }
   if (status == 401 ||
       status == 403 ||
       (provider == LyricsAiProvider.gemini &&
@@ -743,13 +831,16 @@ class LyricsAiClient {
     this.config, {
     http.Client? client,
     Future<void> Function(Duration)? delay,
+    Future<String> Function()? chatGptToken,
     this.timeout = const Duration(seconds: 90),
   }) : _client = client ?? http.Client(),
-       _delay = delay ?? Future<void>.delayed;
+       _delay = delay ?? Future<void>.delayed,
+       _chatGptToken = chatGptToken ?? chatGptAccount.accessToken;
 
   final LyricsAiConfig config;
   final http.Client _client;
   final Future<void> Function(Duration) _delay;
+  final Future<String> Function() _chatGptToken;
   final Duration timeout;
   OpenAiStyle? _style;
 
@@ -766,6 +857,12 @@ class LyricsAiClient {
   }) async {
     final ids = {for (final item in items) item.id};
     final body = await _sendTranslation(items, systemPrompt, context);
+    if (config.provider == LyricsAiProvider.chatGpt) {
+      return parseLyricsTranslationReplyInBackground(
+        extractChatGptText(body),
+        ids,
+      );
+    }
     final Object? json;
     try {
       json = jsonDecode(body);
@@ -782,16 +879,28 @@ class LyricsAiClient {
     return parseLyricsTranslationReplyInBackground(text, ids);
   }
 
+  /// [config] ready to send: a ChatGPT sign-in holds a token that is renewed
+  /// every hour in place of a key.
+  Future<LyricsAiConfig> _signed() async =>
+      config.provider != LyricsAiProvider.chatGpt
+      ? config
+      : LyricsAiConfig(
+          provider: config.provider,
+          model: config.model,
+          apiKey: await _chatGptToken(),
+        );
+
   Future<String> _sendTranslation(
     List<LyricsAiItem> items,
     String systemPrompt,
     List<String> context,
   ) async {
+    final signed = await _signed();
     var switchedStyle = false;
     for (var attempt = 0; ; attempt++) {
       final style = _style ?? openAiStyleFor(config);
       final request = buildLyricsTranslationRequest(
-        config,
+        signed,
         items,
         systemPrompt: systemPrompt,
         openAiStyle: style,
@@ -838,7 +947,7 @@ class LyricsAiClient {
   }
 
   Future<List<String>> listModels() async {
-    final request = buildLyricsModelListRequest(config);
+    final request = buildLyricsModelListRequest(await _signed());
     final response = await _send(
       () => _client.get(request.uri, headers: request.headers),
     );

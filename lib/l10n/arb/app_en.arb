@@ -10352,6 +10352,32 @@
   "@lyricsAiNotSet": {
     "description": "Subtitle of an AI translation setting that has no value yet"
   },
+  "lyricsAiChatGptSignIn": "Continue with ChatGPT",
+  "lyricsAiChatGptSignInSubtitle": "Uses your ChatGPT Plus or Pro plan. No API key.",
+  "lyricsAiChatGptPlan": "Using ChatGPT plan",
+  "lyricsAiChatGptSignedIn": "Signed in as {account}. Tap to sign out.",
+  "@lyricsAiChatGptSignedIn": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "lyricsAiChatGptSignOut": "Sign Out",
+  "lyricsAiChatGptSignOutTitle": "Sign out of ChatGPT?",
+  "lyricsAiChatGptSignOutMessage": "Lyrics translation with your ChatGPT plan stops until you sign in again.",
+  "lyricsAiChatGptUsage": "Manage usage",
+  "lyricsAiChatGptUsageSubtitle": "See how much of your plan apps have used, on chatgpt.com",
+  "lyricsAiChatGptNotice": "Lyrics you translate are sent to OpenAI and count toward your ChatGPT plan. Translations are saved on this device and never change your lyric files.",
+  "lyricsAiOpenRouterSignIn": "Sign in with OpenRouter",
+  "lyricsAiOpenRouterSignInSubtitle": "One sign-in for Claude, Gemini, GPT and more, paid with your OpenRouter credits. No API key to copy.",
+  "lyricsAiSignInWaiting": "Finish signing in on the page that opened. Tap to cancel.",
+  "lyricsAiTestNeedsSignIn": "Sign in first.",
+  "lyricsAiSignInNoBrowser": "No browser could open the sign-in page",
+  "lyricsAiSignInFailed": "The sign-in did not work. Try again.",
+  "lyricsAiSignInPlanNotShared": "To translate lyrics, allow Mornye to use your ChatGPT plan when you sign in",
+  "lyricsAiErrorSignedOut": "Your ChatGPT sign-in ended. Sign in again in the AI translation settings.",
+  "lyricsAiErrorPlanRequired": "This needs ChatGPT Plus or Pro",
   "lyricsAiApiKey": "API Key",
   "@lyricsAiApiKey": {
     "description": "AI translation setting for the user's API key"
@@ -13684,6 +13710,8 @@
   "spotifySyncSubtitle": "Sign in to the Spotify web player and copy your playlists into the library",
   "spotifySyncConnect": "Connect Spotify",
   "spotifySyncDisconnect": "Disconnect and sign out",
+  "spotifyCanvasWifiOnly": "Canvas on Wi-Fi only",
+  "spotifyCanvasWifiOnlySubtitle": "Do not download Canvas videos on mobile data. Videos already saved still play.",
   "spotifySyncRiskTitle": "Unofficial Spotify sync",
   "spotifySyncRiskBody": "This test feature reads your playlists through Spotify's web player session, which Spotify does not allow for other apps. It may stop working at any time and could put your Spotify account at risk. Your sign-in stays in the app's web view; the access key is kept in memory only and never saved.",
   "spotifySyncRiskAccept": "I understand",

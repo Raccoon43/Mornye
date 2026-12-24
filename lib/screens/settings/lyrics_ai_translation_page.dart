@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +8,7 @@ import 'package:mornye/l10n/l10n.dart';
 import 'package:mornye/models/settings.dart';
 import 'package:mornye/providers/lyrics_translation_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/services/ai_sign_in.dart';
 import 'package:mornye/services/lyrics_ai_client.dart';
 import 'package:mornye/services/lyrics_transcription.dart';
 import 'package:mornye/services/lyrics_translation_languages.dart';
@@ -36,6 +39,20 @@ class _LyricsAiTranslationPageState
     extends ConsumerState<LyricsAiTranslationPage> {
   bool _testing = false;
   int? _cachedCount;
+
+  /// The sign-in that waits for the browser; completing it gives up.
+  Completer<void>? _signIn;
+
+  @override
+  void dispose() {
+    _cancelSignIn();
+    super.dispose();
+  }
+
+  void _cancelSignIn() {
+    final waiting = _signIn;
+    if (waiting != null && !waiting.isCompleted) waiting.complete();
+  }
 
   @override
   void initState() {
@@ -83,7 +100,9 @@ class _LyricsAiTranslationPageState
               ? l10n.lyricsAiTestNeedsModel
               : l10n.lyricsAiTestNeedsUrl)
         : apiKey.isEmpty
-        ? l10n.lyricsAiTestNeedsKey
+        ? (provider == LyricsAiProvider.chatGpt
+              ? l10n.lyricsAiTestNeedsSignIn
+              : l10n.lyricsAiTestNeedsKey)
         : l10n.lyricsAiTestNeedsModel;
 
     return MornyeSettingsTheme(
@@ -94,7 +113,9 @@ class _LyricsAiTranslationPageState
             SliverToBoxAdapter(
               child: SettingsInfoCard(
                 icon: Icons.privacy_tip_outlined,
-                message: l10n.lyricsAiTranslationNotice,
+                message: provider == LyricsAiProvider.chatGpt
+                    ? l10n.lyricsAiChatGptNotice
+                    : l10n.lyricsAiTranslationNotice,
               ),
             ),
             ...settingsSectionSlivers(
@@ -105,9 +126,13 @@ class _LyricsAiTranslationPageState
                   title: l10n.lyricsAiProvider,
                   selected: provider,
                   choices: _providerChoices(context),
-                  onSelected: (provider) => ref
-                      .read(settingsProvider.notifier)
-                      .setLyricsAiProvider(provider.id),
+                  onSelected: (provider) {
+                    _cancelSignIn();
+                    notifier.setLyricsAiProvider(provider.id);
+                    if (provider == LyricsAiProvider.chatGpt) {
+                      unawaited(_pickChatGptModel());
+                    }
+                  },
                 ),
                 if (provider == LyricsAiProvider.custom)
                   SettingsItem(
@@ -118,17 +143,60 @@ class _LyricsAiTranslationPageState
                         : settings.lyricsAiBaseUrl,
                     onTap: () => _editBaseUrl(settings.lyricsAiBaseUrl),
                   ),
-                SettingsItem(
-                  key: const ValueKey('lyrics-ai-api-key'),
-                  icon: Icons.key_outlined,
-                  title: l10n.lyricsAiApiKey,
-                  subtitle: apiKey.isNotEmpty
-                      ? l10n.lyricsAiApiKeySaved(_keySuffix(apiKey))
-                      : provider.requiresKey
-                      ? l10n.lyricsAiNotSet
-                      : l10n.lyricsAiApiKeyOptional,
-                  onTap: () => _editKey(provider, apiKey),
-                ),
+                if (provider == LyricsAiProvider.chatGpt) ...[
+                  SettingsItem(
+                    key: const ValueKey('lyrics-ai-chatgpt'),
+                    icon: Icons.account_circle_outlined,
+                    title: apiKey.isEmpty
+                        ? l10n.lyricsAiChatGptSignIn
+                        : l10n.lyricsAiChatGptPlan,
+                    subtitle: _signIn != null
+                        ? l10n.lyricsAiSignInWaiting
+                        : apiKey.isEmpty
+                        ? l10n.lyricsAiChatGptSignInSubtitle
+                        : l10n.lyricsAiChatGptSignedIn(apiKey),
+                    trailing: _signIn == null
+                        ? null
+                        : const AppLoadingIndicator(size: 24),
+                    onTap: apiKey.isEmpty
+                        ? () => _signInWith(_signInToChatGpt)
+                        : _signOutOfChatGpt,
+                  ),
+                  if (apiKey.isNotEmpty)
+                    SettingsItem(
+                      icon: Icons.data_usage_outlined,
+                      title: l10n.lyricsAiChatGptUsage,
+                      subtitle: l10n.lyricsAiChatGptUsageSubtitle,
+                      onTap: () => openSignInPage(
+                        Uri.https('chatgpt.com', '/settings/usage'),
+                      ),
+                    ),
+                ] else ...[
+                  if (provider == LyricsAiProvider.openRouter && apiKey.isEmpty)
+                    SettingsItem(
+                      key: const ValueKey('lyrics-ai-openrouter'),
+                      icon: Icons.login_outlined,
+                      title: l10n.lyricsAiOpenRouterSignIn,
+                      subtitle: _signIn != null
+                          ? l10n.lyricsAiSignInWaiting
+                          : l10n.lyricsAiOpenRouterSignInSubtitle,
+                      trailing: _signIn == null
+                          ? null
+                          : const AppLoadingIndicator(size: 24),
+                      onTap: () => _signInWith(_signInToOpenRouter),
+                    ),
+                  SettingsItem(
+                    key: const ValueKey('lyrics-ai-api-key'),
+                    icon: Icons.key_outlined,
+                    title: l10n.lyricsAiApiKey,
+                    subtitle: apiKey.isNotEmpty
+                        ? l10n.lyricsAiApiKeySaved(_keySuffix(apiKey))
+                        : provider.requiresKey
+                        ? l10n.lyricsAiNotSet
+                        : l10n.lyricsAiApiKeyOptional,
+                    onTap: () => _editKey(provider, apiKey),
+                  ),
+                ],
                 SettingsItem(
                   icon: Icons.memory_outlined,
                   title: l10n.lyricsAiModel,
@@ -354,6 +422,7 @@ class _LyricsAiTranslationPageState
         AppChoice(
           provider,
           switch (provider) {
+            LyricsAiProvider.chatGpt => Icons.account_circle_outlined,
             LyricsAiProvider.openAi => Icons.chat_bubble_outline,
             LyricsAiProvider.openRouter => Icons.alt_route_outlined,
             LyricsAiProvider.aimlApi => Icons.hub_outlined,
@@ -363,9 +432,13 @@ class _LyricsAiTranslationPageState
             LyricsAiProvider.custom => Icons.dns_outlined,
           },
           lyricsAiProviderName(l10n, provider),
-          subtitle: provider == LyricsAiProvider.custom
-              ? l10n.lyricsAiProviderCustomSubtitle
-              : null,
+          subtitle: switch (provider) {
+            LyricsAiProvider.chatGpt => l10n.lyricsAiChatGptSignInSubtitle,
+            LyricsAiProvider.openRouter =>
+              l10n.lyricsAiOpenRouterSignInSubtitle,
+            LyricsAiProvider.custom => l10n.lyricsAiProviderCustomSubtitle,
+            _ => null,
+          },
         ),
     ];
   }
@@ -418,6 +491,95 @@ class _LyricsAiTranslationPageState
     if (mounted) ref.invalidate(lyricsAiKeyProvider(provider.id));
   }
 
+  /// Runs [signIn], or gives up the one that waits for the browser.
+  Future<void> _signInWith(
+    Future<void> Function(Future<void> cancelled) signIn,
+  ) async {
+    if (_signIn != null) return _cancelSignIn();
+    final l10n = context.l10n;
+    final cancel = Completer<void>();
+    setState(() => _signIn = cancel);
+    try {
+      await signIn(cancel.future);
+    } on AiSignInException catch (error) {
+      switch (error.problem) {
+        case AiSignInProblem.cancelled:
+          break;
+        case AiSignInProblem.browser:
+          _showMessage(l10n.lyricsAiSignInNoBrowser);
+        case AiSignInProblem.planNotShared:
+          _showMessage(l10n.lyricsAiSignInPlanNotShared);
+        case AiSignInProblem.failed:
+          _showMessage(l10n.lyricsAiSignInFailed);
+      }
+    } on LyricsAiException catch (error) {
+      _showMessage(lyricsAiErrorMessage(l10n, error.kind));
+    } finally {
+      if (mounted) setState(() => _signIn = null);
+    }
+  }
+
+  Future<void> _signInToOpenRouter(Future<void> cancelled) async {
+    final store = ref.read(lyricsAiKeyStoreProvider);
+    final id = LyricsAiProvider.openRouter.id;
+    await store.write(id, await signInToOpenRouter(cancelled: cancelled));
+    if (mounted) ref.invalidate(lyricsAiKeyProvider(id));
+  }
+
+  Future<void> _signInToChatGpt(Future<void> cancelled) async {
+    await chatGptAccount.signIn(cancelled: cancelled);
+    if (!mounted) return;
+    ref.invalidate(lyricsAiKeyProvider(LyricsAiProvider.chatGpt.id));
+    await _pickChatGptModel();
+  }
+
+  /// Chooses from the models the plan offers while none is chosen: a small
+  /// one, which is quickest for short translations.
+  Future<void> _pickChatGptModel() async {
+    final account = await chatGptAccount.label();
+    if (account.isEmpty || !mounted) return;
+    final settings = ref.read(settingsProvider);
+    if (settings.lyricsAiProvider != LyricsAiProvider.chatGpt.id ||
+        settings.lyricsAiModel.isNotEmpty) {
+      return;
+    }
+    final List<String> models;
+    try {
+      models = await ref
+          .read(lyricsTranslationProvider.notifier)
+          .listModels(lyricsAiConfigFor(settings, apiKey: account));
+    } on LyricsAiException catch (error) {
+      if (mounted) {
+        _showMessage(lyricsAiErrorMessage(context.l10n, error.kind));
+      }
+      return;
+    }
+    if (models.isEmpty || !mounted) return;
+    ref
+        .read(settingsProvider.notifier)
+        .setLyricsAiModel(
+          models.firstWhere(
+            (model) => RegExp('luna|mini').hasMatch(model),
+            orElse: () => models.first,
+          ),
+        );
+  }
+
+  Future<void> _signOutOfChatGpt() async {
+    final l10n = context.l10n;
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: l10n.lyricsAiChatGptSignOutTitle,
+      message: l10n.lyricsAiChatGptSignOutMessage,
+      confirmLabel: l10n.lyricsAiChatGptSignOut,
+    );
+    if (!confirmed) return;
+    await chatGptAccount.signOut();
+    if (mounted) {
+      ref.invalidate(lyricsAiKeyProvider(LyricsAiProvider.chatGpt.id));
+    }
+  }
+
   Future<void> _editInstruction(String current) async {
     final l10n = context.l10n;
     final value = await _showTextSheet(
@@ -441,7 +603,9 @@ class _LyricsAiTranslationPageState
             !isValidLyricsAiBaseUrl(settings.lyricsAiBaseUrl)
         ? l10n.lyricsAiTestNeedsUrl
         : provider.requiresKey && apiKey.isEmpty
-        ? l10n.lyricsAiTestNeedsKey
+        ? (provider == LyricsAiProvider.chatGpt
+              ? l10n.lyricsAiTestNeedsSignIn
+              : l10n.lyricsAiTestNeedsKey)
         : null;
     final value = await showAppScrollableBottomSheet<String>(
       context: context,

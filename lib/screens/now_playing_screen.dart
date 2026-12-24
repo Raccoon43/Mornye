@@ -1891,7 +1891,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         : linkDesktopName(linkClient);
     final saveToPhone = transfer?.desktop.isNotEmpty ?? false;
     final stream = ref.read(lastStreamProvider);
-    final saveStream = stream != null && stream.path == source;
+    final saveStream = stream != null && stream.file.path == source;
     final action = context.isMornye
         ? await showMornyeContextMenu<String>(
             context: context,
@@ -2114,11 +2114,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         break;
       case 'saveStream':
         if (stream != null) {
-          // shortcut: downloads the track again rather than moving the cached
-          // file in; reuse it if the stream pipeline ever keeps full metadata.
           ref
               .read(downloadQueueProvider.notifier)
-              .addToQueue(stream.track, stream.service);
+              .addToQueue(
+                stream.track,
+                stream.service,
+                finishedStream: stream.file,
+              );
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mornye/constants/app_info.dart';
 import 'package:mornye/services/desktop_updater.dart';
 import 'package:mornye/services/update_checker.dart';
 
@@ -225,26 +226,23 @@ void main() {
       ),
     );
 
-    test(
-      'desktop reads the desktop repository, Android the main one',
-      () async {
-        final requested = <Uri>[];
-        UpdateChecker recording(UpdateHost host) => UpdateChecker(
-          installedVersion: '5.2.1',
-          host: host,
-          client: MockClient((request) async {
-            requested.add(request.url);
-            return http.Response('[]', 200);
-          }),
-        );
-        await recording(_appImageHost).checkForUpdate();
-        await recording(UpdateHost.android).checkForUpdate();
-        expect(requested.map((url) => url.path), [
-          '/repos/mornyeapp/Mornye-Desktop/releases',
-          '/repos/mornyeapp/Mornye/releases',
-        ]);
-      },
-    );
+    test('desktop reads the desktop repository, Android this fork', () async {
+      final requested = <Uri>[];
+      UpdateChecker recording(UpdateHost host) => UpdateChecker(
+        installedVersion: '5.2.1',
+        host: host,
+        client: MockClient((request) async {
+          requested.add(request.url);
+          return http.Response('[]', 200);
+        }),
+      );
+      await recording(_appImageHost).checkForUpdate();
+      await recording(UpdateHost.android).checkForUpdate();
+      expect(requested.map((url) => url.path), [
+        '/repos/mornyeapp/Mornye-Desktop/releases',
+        '/repos/${AppInfo.androidUpdateRepo}/releases',
+      ]);
+    });
 
     test(
       'a main repository list saved before the split is not reused',

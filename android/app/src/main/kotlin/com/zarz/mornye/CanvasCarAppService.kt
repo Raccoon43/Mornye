@@ -8,6 +8,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.util.Log
 import android.view.Gravity
 import android.view.TextureView
@@ -76,6 +77,9 @@ private class CanvasCarScreen(carContext: CarContext) :
     Screen(carContext), SurfaceCallback, DefaultLifecycleObserver {
     private val main = Handler(Looper.getMainLooper())
     private val nowFile = File(carContext.cacheDir, "spotify_canvas/now")
+
+    // While this screen is open the app looks songs up even in the background.
+    private val openFile = File(carContext.cacheDir, "spotify_canvas/car")
     private var display: VirtualDisplay? = null
     private var presentation: Presentation? = null
     private var player: ExoPlayer? = null
@@ -123,11 +127,16 @@ private class CanvasCarScreen(carContext: CarContext) :
     override fun onCreate(owner: LifecycleOwner) {
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
         if (hasSpeedPermission()) watchSpeed() else requestSpeed()
+        runCatching {
+            openFile.parentFile?.mkdirs()
+            openFile.writeText(Process.myPid().toString())
+        }
         main.post(poll)
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
         main.removeCallbacks(poll)
+        openFile.delete()
         if (watchingSpeed) {
             runCatching { carInfo().removeSpeedListener(speedListener) }
             watchingSpeed = false

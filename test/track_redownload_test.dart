@@ -91,6 +91,7 @@ class _Queue extends DownloadQueueNotifier {
     int? playlistPosition,
     bool keepBoth = false,
     bool streamOnly = false,
+    FinishedStream? finishedStream,
   }) {
     added.add((track.id, service, keepBoth));
     return 'item-${track.id}';
