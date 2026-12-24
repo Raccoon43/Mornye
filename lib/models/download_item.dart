@@ -68,6 +68,10 @@ class DownloadItem {
   /// published to the library or history.
   final bool streamOnly;
 
+  /// The gone file this download stands in for. Its Library entries leave
+  /// once the download is done.
+  final String replacesMissingFile;
+
   const DownloadItem({
     required this.id,
     required this.track,
@@ -89,6 +93,7 @@ class DownloadItem {
     this.preserveQualityVariant = false,
     this.networkDownloadFolder = '',
     this.streamOnly = false,
+    this.replacesMissingFile = '',
   });
 
   DownloadItem copyWith({
@@ -112,6 +117,7 @@ class DownloadItem {
     bool? preserveQualityVariant,
     String? networkDownloadFolder,
     bool? streamOnly,
+    String? replacesMissingFile,
   }) {
     return DownloadItem(
       id: id ?? this.id,
@@ -142,6 +148,7 @@ class DownloadItem {
       networkDownloadFolder:
           networkDownloadFolder ?? this.networkDownloadFolder,
       streamOnly: streamOnly ?? this.streamOnly,
+      replacesMissingFile: replacesMissingFile ?? this.replacesMissingFile,
     );
   }
 

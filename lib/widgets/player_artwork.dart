@@ -9,6 +9,7 @@ import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/services/cover_cache_manager.dart';
 import 'package:mornye/services/cover_store.dart';
 import 'package:mornye/theme/app_motion.dart';
+import 'package:mornye/utils/cover_art_utils.dart';
 import 'package:mornye/widgets/app_icon.dart';
 import 'package:mornye/widgets/cached_cover_image.dart';
 
@@ -144,6 +145,7 @@ class PlayerArtwork extends StatelessWidget {
     if (isHttpCoverUrl(uri)) {
       return CachedNetworkImage(
         imageUrl: uri!,
+        cacheKey: coverCacheKey(uri, width: cacheWidth),
         fit: fit,
         cacheManager: CoverCacheManager.instance,
         memCacheWidth: cacheWidth,

@@ -13,6 +13,7 @@ import 'package:mornye/services/lyrics_ai_client.dart';
 import 'package:mornye/services/lyrics_translation.dart';
 import 'package:mornye/services/lyrics_translation_languages.dart';
 import 'package:mornye/services/network_storage_service.dart';
+import 'package:mornye/theme/app_motion.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/utils/android_tv.dart';
 import 'package:mornye/utils/logger.dart';
@@ -25,12 +26,14 @@ import 'package:mornye/widgets/app_menu_button.dart';
 import 'package:mornye/widgets/app_progress_indicator.dart';
 import 'package:mornye/widgets/app_snack_bar.dart';
 import 'package:mornye/widgets/lyrics_editor_sheet.dart';
+import 'package:mornye/widgets/lyrics_provider_picker.dart';
 import 'package:mornye/widgets/lyrics_translation_editor_sheet.dart';
 import 'package:mornye/widgets/lyrics_options_activity.dart';
 import 'package:mornye/widgets/lyrics_size_setting.dart';
 import 'package:mornye/widgets/mornye_context_menu.dart';
 import 'package:mornye/widgets/player_lyrics_controls.dart';
 import 'package:mornye/widgets/player_lyrics_section.dart';
+import 'package:mornye/widgets/sheet_choice_settle.dart';
 
 final _log = AppLogger('LyricsOptions');
 
@@ -69,11 +72,46 @@ Future<String?> showLyricsLanguagePicker(
   context: context,
   title: title,
   subtitle: subtitle,
-  builder: (sheetContext, controller) {
+  builder: (sheetContext, controller) => _LyricsLanguageList(
+    controller: controller,
+    selected: selected,
+    appDefaultLabel: appDefaultLabel,
+  ),
+);
+
+/// The language rows. In the Material style the check moves to the row
+/// picked before the sheet closes.
+class _LyricsLanguageList extends StatefulWidget {
+  const _LyricsLanguageList({
+    required this.controller,
+    required this.selected,
+    required this.appDefaultLabel,
+  });
+
+  final ScrollController controller;
+  final String selected;
+  final String? appDefaultLabel;
+
+  @override
+  State<_LyricsLanguageList> createState() => _LyricsLanguageListState();
+}
+
+class _LyricsLanguageListState extends State<_LyricsLanguageList>
+    with SingleTickerProviderStateMixin, SheetChoiceSettle {
+  late String _selected = widget.selected;
+
+  void _choose(String code) => settleThen(
+    () => Navigator.pop(context, code),
+    show: () => _selected = code,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final appDefaultLabel = widget.appDefaultLabel;
     final offset = appDefaultLabel == null ? 0 : 1;
     final count = lyricsTranslationLanguages.length + offset;
     return ListView.builder(
-      controller: controller,
+      controller: widget.controller,
       padding: const EdgeInsets.only(bottom: 16),
       itemCount: count,
       itemBuilder: (context, index) {
@@ -86,8 +124,8 @@ Future<String?> showLyricsLanguagePicker(
           child: language == null
               ? AppSheetOption.choice(
                   title: Text(appDefaultLabel!),
-                  selected: selected.isEmpty,
-                  onTap: () => Navigator.pop(sheetContext, ''),
+                  selected: _selected.isEmpty,
+                  onTap: () => _choose(''),
                 )
               : AppSheetOption.choice(
                   key: ValueKey('lyrics-language-${language.code}'),
@@ -95,14 +133,59 @@ Future<String?> showLyricsLanguagePicker(
                   subtitle: language.nativeName == language.englishName
                       ? null
                       : Text(language.englishName),
-                  selected: language.code == selected,
-                  onTap: () => Navigator.pop(sheetContext, language.code),
+                  selected: language.code == _selected,
+                  onTap: () => _choose(language.code),
                 ),
         );
       },
     );
-  },
-);
+  }
+}
+
+/// A round player options button's glyph and fill: a light veil at rest,
+/// nearly solid while its menu or editor is open. Material eases between.
+class PlayerOptionsTint extends StatelessWidget {
+  const PlayerOptionsTint({
+    super.key,
+    required this.colorScheme,
+    required this.open,
+    required this.builder,
+  });
+
+  final ColorScheme colorScheme;
+  final bool open;
+  final Widget Function(
+    BuildContext context,
+    Color foreground,
+    Color background,
+  )
+  builder;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!materialRefreshedLayout(context)) {
+      return builder(
+        context,
+        open ? colorScheme.surface : colorScheme.onSurface,
+        colorScheme.onSurface.withValues(alpha: open ? 0.85 : 0.16),
+      );
+    }
+    final motion = AppMotion.effectsFast(
+      context,
+      const AppMotionSpec(Duration.zero, Curves.linear),
+    );
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: open ? 1 : 0),
+      duration: motion.duration,
+      curve: motion.curve,
+      builder: (context, t, _) => builder(
+        context,
+        Color.lerp(colorScheme.onSurface, colorScheme.surface, t)!,
+        colorScheme.onSurface.withValues(alpha: 0.16 + 0.69 * t),
+      ),
+    );
+  }
+}
 
 /// The player's lyrics menu: pronunciation and translation toggles, AI
 /// translation once a provider is set up, and the timing of synced lyrics.
@@ -253,6 +336,7 @@ class _LyricsOptionsButtonState extends ConsumerState<LyricsOptionsButton> {
     final metadata = widget.metadata;
     if (metadata.loading || metadata.lyrics.isEmpty) return null;
     final canEdit = canEditPlayerLyrics(metadata);
+    final canChoose = canChoosePlayerLyrics(metadata);
     final original = metadata.lyrics;
     final lyrics = ref
         .read(lyricsTranslationProvider.notifier)
@@ -291,14 +375,13 @@ class _LyricsOptionsButtonState extends ConsumerState<LyricsOptionsButton> {
         canTranslate ||
         translating ||
         canEditTranslation;
-    if (!language && !timing && !ai) {
+    if (!language && !timing && !ai && !canChoose) {
       return canEdit ? _editButton(context) : null;
     }
-    final colorScheme = widget.colorScheme;
-    final foreground = _open ? colorScheme.surface : colorScheme.onSurface;
     final percent = ((job?.progress ?? 0) * 100).round();
-    return Builder(
-      builder: (buttonContext) => AppIconButton.filledTonal(
+    return _openTint(
+      context,
+      (buttonContext, foreground, background) => AppIconButton.filledTonal(
         // Without language choices the menu holds timing (and editing), so
         // a language glyph would mislead.
         key: ValueKey(language ? 'lyrics-language-options' : 'lyrics-options'),
@@ -323,9 +406,7 @@ class _LyricsOptionsButtonState extends ConsumerState<LyricsOptionsButton> {
             : const AppIcon.adaptive(Icons.tune_rounded),
         style: IconButton.styleFrom(
           foregroundColor: foreground,
-          backgroundColor: colorScheme.onSurface.withValues(
-            alpha: _open ? 0.85 : 0.16,
-          ),
+          backgroundColor: background,
         ),
         onPressed: () => _showMenu(
           buttonContext,
@@ -336,6 +417,7 @@ class _LyricsOptionsButtonState extends ConsumerState<LyricsOptionsButton> {
           translating: translating,
           canSaveTranslation: canSaveTranslation,
           canEditTranslation: canEditTranslation,
+          canChoose: canChoose,
           canEdit: canEdit,
           timing: timing,
           ai: ai,
@@ -345,22 +427,29 @@ class _LyricsOptionsButtonState extends ConsumerState<LyricsOptionsButton> {
   }
 
   /// The button alone when editing is the only option, as for plain lyrics.
-  Widget _editButton(BuildContext context) {
-    final colorScheme = widget.colorScheme;
-    final foreground = _open ? colorScheme.surface : colorScheme.onSurface;
-    return AppIconButton.filledTonal(
+  Widget _editButton(BuildContext context) => _openTint(
+    context,
+    (context, foreground, background) => AppIconButton.filledTonal(
       key: const ValueKey('lyrics-edit'),
       tooltip: context.l10n.lyricsEditTitle,
       icon: const AppIcon.adaptive(Icons.edit_note),
       style: IconButton.styleFrom(
         foregroundColor: foreground,
-        backgroundColor: colorScheme.onSurface.withValues(
-          alpha: _open ? 0.85 : 0.16,
-        ),
+        backgroundColor: background,
       ),
       onPressed: _edit,
-    );
-  }
+    ),
+  );
+
+  Widget _openTint(
+    BuildContext context,
+    Widget Function(BuildContext context, Color foreground, Color background)
+    builder,
+  ) => PlayerOptionsTint(
+    colorScheme: widget.colorScheme,
+    open: _open,
+    builder: builder,
+  );
 
   Future<void> _edit() async {
     _setOpen(true);
@@ -391,6 +480,7 @@ class _LyricsOptionsButtonState extends ConsumerState<LyricsOptionsButton> {
     required bool translating,
     required bool canSaveTranslation,
     required bool canEditTranslation,
+    required bool canChoose,
     required bool canEdit,
     required bool timing,
     required bool ai,
@@ -463,6 +553,7 @@ class _LyricsOptionsButtonState extends ConsumerState<LyricsOptionsButton> {
           Icons.record_voice_over_outlined,
         ),
       ],
+      if (canChoose) ('choose', l10n.lyricsPickerTitle, Icons.manage_search),
       if (canEdit) ('edit', l10n.lyricsEditTitle, Icons.edit_note),
     ];
     _setOpen(true);
@@ -536,9 +627,10 @@ class _LyricsOptionsButtonState extends ConsumerState<LyricsOptionsButton> {
           unawaited(_redoTranscription(retime: action == 'resync'));
       }
     } finally {
-      // The language sheet, the timing sheet and the editors keep controls
-      // visible until they close.
+      // The language sheet, the timing sheet, the picker and the editors keep
+      // controls visible until they close.
       if (action != 'translateInto' &&
+          action != 'choose' &&
           action != 'edit' &&
           action != 'editTranslation' &&
           action != 'timing' &&
@@ -567,6 +659,13 @@ class _LyricsOptionsButtonState extends ConsumerState<LyricsOptionsButton> {
         _setOpen(false);
       }
     }
+    if (action == 'choose') {
+      try {
+        if (mounted) await choosePlayerLyrics(context, widget.metadata);
+      } finally {
+        _setOpen(false);
+      }
+    }
     if (action == 'edit') {
       try {
         if (mounted) await openLyricsEditor(context, widget.metadata);
@@ -584,11 +683,7 @@ class _LyricsOptionsButtonState extends ConsumerState<LyricsOptionsButton> {
       }
     }
     if (action == 'translate' || action == 'translateInto') {
-      try {
-        await _translate(original, choose: action == 'translateInto');
-      } finally {
-        _setOpen(false);
-      }
+      await _translate(original, choose: action == 'translateInto');
     }
   }
 
@@ -706,13 +801,17 @@ class _LyricsOptionsButtonState extends ConsumerState<LyricsOptionsButton> {
           translations.settingsTargetFor(lyrics).nativeName,
         ),
       );
-      if (picked == null || !mounted) return;
+      if (picked == null || !mounted) {
+        _setOpen(false);
+        return;
+      }
       translations.chooseSongLanguage(lyrics, picked);
     }
     final code = translations.targetFor(lyrics).code;
     if (!ref.read(settingsProvider).playerShowTranslation) {
       settingsNotifier.setPlayerShowTranslation(true);
     }
+    // Not after the translation: the menu may be open again by then.
     _setOpen(false);
     final outcome = await ref
         .read(lyricsTranslationProvider.notifier)

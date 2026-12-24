@@ -29,6 +29,7 @@ DownloadItem _$DownloadItemFromJson(Map<String, dynamic> json) => DownloadItem(
   preserveQualityVariant: json['preserveQualityVariant'] as bool? ?? false,
   networkDownloadFolder: json['networkDownloadFolder'] as String? ?? '',
   streamOnly: json['streamOnly'] as bool? ?? false,
+  replacesMissingFile: json['replacesMissingFile'] as String? ?? '',
 );
 
 Map<String, dynamic> _$DownloadItemToJson(DownloadItem instance) =>
@@ -53,6 +54,7 @@ Map<String, dynamic> _$DownloadItemToJson(DownloadItem instance) =>
       'preserveQualityVariant': instance.preserveQualityVariant,
       'networkDownloadFolder': instance.networkDownloadFolder,
       'streamOnly': instance.streamOnly,
+      'replacesMissingFile': instance.replacesMissingFile,
     };
 
 const _$DownloadStatusEnumMap = {

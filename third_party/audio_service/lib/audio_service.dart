@@ -1368,9 +1368,29 @@ class AudioService {
   /// [mediaId] is current, or the item's own subtitle when [line] is null.
   /// Only the session copy changes, which Android Auto shows; the
   /// notification and the media item stream keep theirs. Call only on Android.
-  static Future<void> setAndroidSessionLine(String mediaId, String? line) async {
+  static Future<void> setAndroidSessionLine(
+      String mediaId, String? line) async {
     await const MethodChannel('com.ryanheise.audio_service.client.methods')
-        .invokeMethod<void>('setSessionLine', {'mediaId': mediaId, 'line': line});
+        .invokeMethod<void>(
+            'setSessionLine', {'mediaId': mediaId, 'line': line});
+  }
+
+  /// Offers the moving cover of the item with [id], a video file on this
+  /// device, to the iOS 26 Lock Screen; a null [path] takes it away. It also
+  /// stays for a following item with the same [artUri] until that item's own
+  /// call. Not shown in Low Power Mode, with Reduce Motion, or when the system
+  /// has no place for the video's shape. Call only on iOS.
+  static Future<void> setMovingCover({
+    required String id,
+    String? artUri,
+    String? path,
+  }) async {
+    await const MethodChannel('com.ryanheise.audio_service.client.methods')
+        .invokeMethod<void>('setMovingCover', <String, dynamic>{
+      'id': id,
+      'artUri': artUri,
+      'path': path,
+    });
   }
 
   /// Stops the service.

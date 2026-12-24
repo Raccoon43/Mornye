@@ -1892,6 +1892,7 @@ class _DownloadRun {
                   replayGainMetadataScanVersion:
                       lyricsAvailability.replayGainScanVersion,
                 ),
+                requestedTrack: item.track,
                 preserveTrackVariant: item.preserveQualityVariant,
                 existingFile: wasExisting,
               );
@@ -1972,12 +1973,13 @@ class _DownloadRun {
       return false;
     }
     if (errorType == DownloadErrorType.rateLimit &&
+        failure.allowsQueueRetry &&
         await n._handleRateLimitedDownload(item, errorMsg)) {
       return false;
     }
 
     _log.e(
-      'Download failed: $errorMsg (type: $errorTypeStr, '
+      'Download failed (type: $errorTypeStr, '
       'providers tried: ${failure.providersTried ?? 'unknown'})',
     );
     n._recordFailedDownload(
@@ -1988,6 +1990,7 @@ class _DownloadRun {
       service: failure.service,
     );
 
+    if (!failure.allowsQueueRetry) return true;
     try {
       await PlatformBridge.cleanupConnections();
     } catch (e) {

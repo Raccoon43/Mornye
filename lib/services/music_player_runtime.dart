@@ -256,6 +256,7 @@ class PlaybackDependencies {
   /// The macOS app, which plays through AVPlayer like iOS.
   bool get isMacOS => _isMacOS ?? (isDesktopPlatform && Platform.isMacOS);
 
+  // Each deck needs a fresh native id while its predecessor is being released.
   static int _media3Decks = 0;
   static int _windowsMediaDecks = 0;
 
@@ -277,8 +278,6 @@ class PlaybackDependencies {
       watchWindowsDolbyLoudness();
       return WindowsDolbyEngineDeck(
         mpv: mpv,
-        // A fresh native id each time, so a player still being released
-        // never shares one with its successor.
         createWindowsMedia: () => WindowsMediaPlaybackDeck(
           playerId: '$playerId-dolby-${_windowsMediaDecks++}',
           beforeOutput: () => mpv.outputClosed(),
@@ -289,8 +288,6 @@ class PlaybackDependencies {
     if (!isDesktopPlatform && defaultTargetPlatform == TargetPlatform.android) {
       return Media3EngineDeck(
         audioplayers: shared,
-        // A fresh native id each time, so a player still being released
-        // never shares one with its successor.
         createMedia3: () =>
             Media3PlaybackDeck(playerId: '$playerId-media3-${_media3Decks++}'),
       );
@@ -1036,6 +1033,8 @@ class MusicPlayerRuntime {
       _events((handler) => handler.playbackState);
   Stream<List<MediaItem>> queueEvents() =>
       _events((handler) => handler.queue, initial: [const []]);
+  Stream<bool> previousQueueEvents() =>
+      _events((handler) => handler.previousQueueAvailable, initial: [false]);
 }
 
 final musicPlayerRuntime = MusicPlayerRuntime();
