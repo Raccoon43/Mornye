@@ -2,7 +2,7 @@
 
 An unofficial Android version of [Mornye](https://github.com/mornyeapp/Mornye), the open-source music app built with Flutter and Rust. It keeps everything in the original and adds extras for the car, Spotify Canvas, streaming and lyrics.
 
-**[Download the latest build](https://github.com/Raccoon43/Mornye/releases)** for arm64 phones with Android 7 or newer. It is based on Mornye 5.5.5.
+**[Download the latest build](https://github.com/Raccoon43/Mornye/releases)** for arm64 phones with Android 7 or newer. It is based on Mornye 5.6.0.
 
 <p align="center">
   <img src="pictures/canvas.png" width="23%" alt="A song's Canvas filling the player">
