@@ -155,11 +155,12 @@ Future<void> _appInView() async {
       return;
     case _:
       final shown = Completer<void>();
-      final listener = AppLifecycleListener(
-        onShow: () {
-          if (!shown.isCompleted) shown.complete();
-        },
-      );
+      void done() {
+        if (!shown.isCompleted) shown.complete();
+      }
+
+      // A screen that Android closed behind the browser skips onShow.
+      final listener = AppLifecycleListener(onShow: done, onResume: done);
       await shown.future;
       listener.dispose();
   }

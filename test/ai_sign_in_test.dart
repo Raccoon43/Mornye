@@ -230,8 +230,12 @@ void main() {
     });
     tearDown(() => become(AppLifecycleState.resumed));
 
-    Future<bool> cover(Uri page, Map<String, String> answer) async {
-      await become(AppLifecycleState.paused);
+    Future<bool> cover(
+      Uri page,
+      Map<String, String> answer, [
+      AppLifecycleState state = AppLifecycleState.paused,
+    ]) async {
+      await become(state);
       return _agree(page, answer);
     }
 
@@ -260,18 +264,24 @@ void main() {
       expect(await chatGpt.label(), 'me@example.com');
     });
 
-    test('does not break signing in to OpenRouter', () async {
-      final key = signInToOpenRouter(
-        client: MockClient(
-          (_) async =>
-              send(() => http.Response('{"key":"sk-or-v1-test"}', 200)),
-        ),
-        open: (uri) => cover(uri, {'code': 'abc'}),
-      );
-      await Future.wait([key, comeBack()]);
-      expect(sent, 2);
-      expect(await key, 'sk-or-v1-test');
-    });
+    // Android may also close the app's screen behind the browser.
+    for (final state in [
+      AppLifecycleState.paused,
+      AppLifecycleState.detached,
+    ]) {
+      test('does not break signing in to OpenRouter (${state.name})', () async {
+        final key = signInToOpenRouter(
+          client: MockClient(
+            (_) async =>
+                send(() => http.Response('{"key":"sk-or-v1-test"}', 200)),
+          ),
+          open: (uri) => cover(uri, {'code': 'abc'}, state),
+        );
+        await Future.wait([key, comeBack()]);
+        expect(sent, 2);
+        expect(await key, 'sk-or-v1-test');
+      });
+    }
 
     test('says so when the network stays away', () async {
       reply = (_) => send(() => http.Response('', 500));
