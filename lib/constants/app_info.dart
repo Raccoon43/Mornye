@@ -26,7 +26,7 @@ class AppInfo {
 
   /// Where the app looks for its next Android build. Upstream signs its own
   /// with another key, so Android refuses them over this app.
-  static const String androidUpdateRepo = 'Raccoon43/Mornye';
+  static const String androidUpdateRepo = 'Raccoon43/Mornye-Remix';
 
   /// Desktop packages are published here; the source stays in [githubRepo].
   static const String desktopGithubRepo = 'mornyeapp/Mornye-Desktop';
