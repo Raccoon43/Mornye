@@ -2,7 +2,7 @@
 
 An unofficial Android version of [Mornye](https://github.com/mornyeapp/Mornye), the open-source music app built with Flutter and Rust. It keeps everything in the original and adds extras for the car, Spotify Canvas, streaming and lyrics.
 
-**[Download the latest build](https://github.com/Raccoon43/Mornye/releases)** for arm64 phones with Android 7 or newer. It is based on Mornye 5.6.0.
+**[Download the latest release](https://github.com/Raccoon43/Mornye/releases/latest)** for arm64 phones with Android 7 or newer. It is based on Mornye 5.6.0.
 
 <p align="center">
   <img src="pictures/canvas.png" width="23%" alt="A song's Canvas filling the player">
@@ -28,7 +28,7 @@ A Canvas in the player, a normal cover, lyrics that follow the song, and signing
 
 ### Streaming
 - **Play now** plays a song from search without adding it to your library
-- **Save stream** keeps the song you are streaming, without downloading it twice
+- **Save to library** keeps the song you are streaming, without downloading it twice
 
 ### Lyrics
 - Translates lyrics with your ChatGPT Plus or Pro plan, or with Claude, Gemini and others through OpenRouter. You sign in, so there is no API key to copy
@@ -46,8 +46,8 @@ A Canvas in the player, a normal cover, lyrics that follow the song, and signing
 
 - **Installing:** this version is signed with a different key, so it cannot be installed over the original app. Make a backup in the app, uninstall the original, then install this one and restore.
 - **Spotify features:** Canvas and playlist copying use the private interface of Spotify's web player, which Spotify does not allow for other apps. They may stop working at any time and could put your Spotify account at risk. Both stay off until you sign in.
-- **Builds:** every release here is a pre-release for Android. From build 195 on, the app finds new builds by itself. There are no iPhone or computer builds of this version.
-- **AI sign-in:** new in build 195. It passed automated tests, but nobody has tried it with a real account yet. If the page keeps loading after you sign in, close it and go back to Mornye. ChatGPT can translate lyrics but not write them down from a song. OpenRouter uses its own credits.
+- **Builds:** take the release marked Latest. Pre-releases are test builds in between. From build 195 on, the app offers new builds of both kinds by itself. There are no iPhone or computer builds of this version.
+- **AI sign-in:** new in build 195. It passed automated tests, but nobody has tried it with a real account yet. If the page keeps loading after you sign in, close it and go back to Mornye. Both sign-ins only translate lyrics: writing them down from a song, or timing them, needs an API key for OpenAI, Groq or Gemini. OpenRouter uses its own credits.
 - **Problems:** please do not report problems with this version to the original project.
 
 ## Everything else
