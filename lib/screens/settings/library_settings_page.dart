@@ -30,6 +30,7 @@ import 'package:mornye/services/link/link_source_names.dart';
 import 'package:mornye/services/platform_bridge.dart';
 import 'package:mornye/utils/adaptive_layout.dart';
 import 'package:mornye/utils/desktop_folders.dart';
+import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/utils/nav_bar_inset.dart';
 import 'package:mornye/widgets/duplicate_review_sheet.dart';
 import 'package:mornye/widgets/app_bottom_sheet.dart';
@@ -798,6 +799,29 @@ class _LibrarySettingsPageState extends ConsumerState<LibrarySettingsPage> {
         ref.read(settingsProvider.notifier).setLibrarySongTap(mode),
   );
 
+  /// Playlists from elsewhere: an exported file, or a Spotify account.
+  Widget _playlistGroup() => SettingsGroup(
+    connected: true,
+    children: [
+      SettingsItem(
+        icon: Icons.playlist_add_rounded,
+        title: context.l10n.playlistManualImport,
+        subtitle: context.l10n.playlistManualImportSubtitle,
+        onTap: () => _showPlaylistImportHelp(context),
+        showDivider: !isDesktopPlatform,
+      ),
+      // The Spotify sign-in page is a phone WebView.
+      if (!isDesktopPlatform)
+        SettingsItem(
+          icon: Icons.sync_rounded,
+          title: context.l10n.spotifySyncTitle,
+          subtitle: context.l10n.spotifySyncSubtitle,
+          onTap: () => pushPage<void>(context, (_) => const SpotifySyncPage()),
+          showDivider: false,
+        ),
+    ],
+  );
+
   /// The single page Mornye and the TV show.
   List<Widget> _allSlivers() => [
     SliverToBoxAdapter(child: _hero()),
@@ -817,6 +841,7 @@ class _LibrarySettingsPageState extends ConsumerState<LibrarySettingsPage> {
         ],
       ),
     ),
+    SliverToBoxAdapter(child: _playlistGroup()),
 
     SliverToBoxAdapter(
       child: SettingsSectionHeader(title: context.l10n.libraryScanSettings),
@@ -1106,20 +1131,6 @@ class _LibrarySettingsPageState extends ConsumerState<LibrarySettingsPage> {
                     ),
                   ),
                 ),
-                SettingsItem(
-                  icon: Icons.playlist_add_rounded,
-                  title: context.l10n.playlistManualImport,
-                  subtitle: context.l10n.playlistManualImportSubtitle,
-                  onTap: () => _showPlaylistImportHelp(context),
-                ),
-                if (Platform.isAndroid || Platform.isIOS)
-                  SettingsItem(
-                    icon: Icons.sync_rounded,
-                    title: context.l10n.spotifySyncTitle,
-                    subtitle: context.l10n.spotifySyncSubtitle,
-                    onTap: () =>
-                        pushPage<void>(context, (_) => const SpotifySyncPage()),
-                  ),
               ],
             ),
           ),
@@ -1441,6 +1452,7 @@ class _LibrarySettingsPageState extends ConsumerState<LibrarySettingsPage> {
           ],
         ),
       ),
+      SliverToBoxAdapter(child: _playlistGroup()),
       SliverToBoxAdapter(child: _aboutNote()),
     ];
   }

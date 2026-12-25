@@ -518,6 +518,19 @@ class SettingsSearchCatalog {
              subtitle: l10n.libraryClearSubtitle,
              keywords: const ['reset local library'],
            ),
+           SettingsSearchEntry(
+             icon: Icons.playlist_add_rounded,
+             title: l10n.playlistManualImport,
+             subtitle: l10n.playlistManualImportSubtitle,
+             keywords: const ['csv', 'exportify', 'tunemymusic'],
+           ),
+           if (!isDesktopPlatform)
+             SettingsSearchEntry(
+               icon: Icons.sync_rounded,
+               title: l10n.spotifySyncTitle,
+               subtitle: l10n.spotifySyncSubtitle,
+               keywords: const ['login', 'account', 'canvas'],
+             ),
          ],
        ),
        playback = _playerChoiceOnly(

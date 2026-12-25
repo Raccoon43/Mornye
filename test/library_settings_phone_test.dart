@@ -185,6 +185,8 @@ void main() {
       -200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text(l10n.libraryEnableLocalLibrary));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(l10n.libraryEnableLocalLibrary));
     await tester.pumpAndSettle();
     expect(container.read(settingsProvider).localLibraryEnabled, isTrue);
@@ -387,6 +389,8 @@ void main() {
     expect(find.byType(SettingsPreviewRow), findsNothing);
     for (final title in [
       l10n.libraryDefaultView,
+      l10n.playlistManualImport,
+      l10n.spotifySyncTitle,
       l10n.libraryAutoScan,
       l10n.libraryForceFullScan,
       l10n.libraryClear,
